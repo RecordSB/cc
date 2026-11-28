@@ -193,4 +193,17 @@
 		padding-top: 0.6rem;
 		padding-bottom: 0.6rem;
 	}
+
+	.recordsb-brand-logo {
+		width: 80px;
+		max-height: 24px;
+	}
+}
+
+.recordsb-brand-logo {
+  display: block;
+  width: clamp(80px, 18vw, 120px);
+  height: auto;
+  max-height: 32px;
+  object-fit: contain;
 }
