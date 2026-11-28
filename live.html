@@ -5,21 +5,31 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Watch Live — RecordSB</title>
   <style>
-    :root { --accent:#ef4444; --fg:#fff; --muted:rgba(255,255,255,.65); --track:rgba(255,255,255,.18); --avail:rgba(255,255,255,.38); }
+    :root { --accent:#dc2626; --fg:#fff; --muted:rgba(255,255,255,.65); --track:rgba(255,255,255,.22); --avail:rgba(255,255,255,.42); }
     html,body { height:100%; margin:0; background:#000; color:var(--fg); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
     #stage { position:relative; height:100%; width:100%; overflow:hidden; background:#000; }
     #video { width:100%; height:100%; display:block; background:#000; object-fit:contain; }
-    .back { position:absolute; top:12px; left:12px; z-index:30; color:#fff; text-decoration:underline; font-size:15px; text-shadow:0 1px 3px #000; }
-    #unmute { position:absolute; top:12px; right:12px; z-index:30; background:rgba(0,0,0,.6); color:#fff; border:1px solid rgba(255,255,255,.4); border-radius:999px; padding:8px 14px; font-size:14px; cursor:pointer; }
-    #toast { position:absolute; left:50%; top:56px; transform:translateX(-50%); z-index:30; background:rgba(20,20,20,.9); border:1px solid rgba(255,255,255,.2); padding:10px 16px; border-radius:10px; font-size:14px; max-width:calc(100% - 32px); text-align:center; opacity:0; pointer-events:none; transition:opacity .25s; }
+    .back { position:relative; width:44px; height:44px; display:grid; place-items:center; flex:0 0 44px; border-radius:50%; background:transparent; color:#fff; text-decoration:none; border:0; }
+    .back.fallback-back { position:absolute; top:12px; left:12px; z-index:30; }
+    .back svg { width:24px; height:24px; }
+    .back:hover, .back:focus-visible { background:rgba(255,255,255,.16); outline:none; }
+    #top-dock { position:absolute; top:12px; left:12px; z-index:30; display:flex; align-items:center; gap:4px; min-height:44px; width:44px; max-width:calc(100% - 24px); border:0; border-radius:999px; background:rgba(42,42,42,.35); padding:0; transition:opacity .25s ease, width .25s ease; }
+    #top-dock:has(#clip-preview-summary:not([hidden])) { width:max-content; padding:0 12px 0 0; }
+    #clip-preview-summary { min-width:0; max-width:min(560px, calc(100vw - 84px)); color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.55); font-size:13px; line-height:1.25; font-variant-numeric:tabular-nums; }
+    #clip-preview-summary[hidden] { display:none; }
+    #clip-preview-summary:empty { display:none; }
+    #unmute { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; gap:10px; width:100%; height:100%; color:#fff; background:rgba(0,0,0,.48); border:0; font-size:16px; font-weight:700; cursor:pointer; }
+    #unmute[hidden] { display:none; }
+    #unmute svg { width:32px; height:32px; fill:#fff; }
+    #toast { position:absolute; left:50%; top:72px; transform:translateX(-50%); z-index:30; background:rgba(42,42,42,.35); border:0; padding:10px 16px; border-radius:999px; font-size:14px; max-width:calc(100% - 32px); text-align:center; opacity:0; pointer-events:none; transition:opacity .25s; }
     #toast.show { opacity:1; pointer-events:auto; }
-    #toast a { color:#93c5fd; }
+    #toast a { color:#fff; }
     #spinner { position:absolute; left:50%; top:50%; width:44px; height:44px; margin:-22px 0 0 -22px; border:4px solid rgba(255,255,255,.25); border-top-color:#fff; border-radius:50%; animation:spin 0.9s linear infinite; z-index:20; display:none; }
     #spinner.show { display:block; }
     @keyframes spin { to { transform:rotate(360deg); } }
 
-    #bar { position:absolute; left:0; right:0; bottom:0; z-index:25; padding:28px 16px calc(12px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, rgba(0,0,0,.85)); transition:opacity .3s; }
-    #stage.idle #bar, #stage.idle .back, #stage.idle #unmute { opacity:0; pointer-events:none; }
+    #bar { position:absolute; left:0; right:0; bottom:0; z-index:25; padding:0 16px calc(70px + env(safe-area-inset-bottom)); background:linear-gradient(transparent, rgba(0,0,0,.55)); transition:opacity .25s ease; }
+    #stage.idle #bar, #stage.idle #top-dock, #stage.idle #bottom-docks { opacity:0; pointer-events:none; transition:opacity .25s ease; }
     #stage.idle { cursor:none; }
 
     #scrub { position:relative; height:28px; cursor:pointer; touch-action:none; user-select:none; -webkit-user-select:none; }
@@ -28,26 +38,47 @@
     .avail { position:absolute; top:0; bottom:0; background:var(--avail); }
     #fill { position:absolute; left:0; top:0; bottom:0; background:var(--accent); width:100%; }
     #knob { position:absolute; top:7px; width:15px; height:15px; margin-left:-7.5px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px rgba(0,0,0,.4); left:100%; }
-    #tip { position:absolute; bottom:30px; transform:translateX(-50%); background:rgba(20,20,20,.95); border:1px solid rgba(255,255,255,.2); padding:4px 8px; border-radius:6px; font-size:13px; white-space:nowrap; display:none; font-variant-numeric:tabular-nums; }
+    #tip { position:absolute; bottom:30px; transform:translateX(-50%); background:rgba(42,42,42,.35); border:0; padding:5px 9px; border-radius:999px; font-size:13px; white-space:nowrap; display:none; font-variant-numeric:tabular-nums; }
     #scrub.drag #tip, #scrub.hovering #tip { display:block; }
-    .edge-labels { display:flex; justify-content:space-between; font-size:11px; color:var(--muted); margin-top:-2px; font-variant-numeric:tabular-nums; }
+    .clip-range { position:absolute; top:-4px; bottom:-4px; border:1px solid rgba(255,255,255,.9); background:rgba(255,255,255,.22); border-radius:3px; pointer-events:none; z-index:3; }
 
-    .row { display:flex; align-items:center; gap:10px; margin-top:6px; flex-wrap:wrap; }
-    .btn { background:none; border:0; color:#fff; font-size:15px; padding:6px 8px; border-radius:6px; cursor:pointer; line-height:1; min-width:36px; min-height:36px; }
-    .btn:hover, .btn:focus-visible { background:rgba(255,255,255,.12); outline:none; }
+    #bottom-docks { position:static; }
+    .dock { position:absolute; z-index:26; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:3px; min-height:48px; box-sizing:border-box; border:0; border-radius:999px; background:rgba(42,42,42,.35); padding:4px; transition:opacity .25s ease; }
+    #bottom-left-dock { left:12px; }
+    #bottom-right-dock { right:12px; }
+    .dock .btn { color:#fff; }
+    .btn { background:transparent; border:0; color:#fff; font-size:15px; padding:7px 9px; border-radius:999px; cursor:pointer; line-height:1; min-width:36px; min-height:36px; transition:background-color .16s ease, color .16s ease; }
+    .btn:hover, .btn:focus-visible { background:rgba(255,255,255,.16); color:#fff; outline:none; }
     .btn svg { width:22px; height:22px; fill:currentColor; display:block; margin:auto; }
-    #live { display:inline-flex; align-items:center; gap:6px; font-weight:700; font-size:13px; letter-spacing:.04em; padding:6px 10px; border-radius:999px; border:1px solid rgba(255,255,255,.35); background:transparent; color:var(--muted); cursor:pointer; min-height:32px; }
-    #live .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
-    #live.on { color:#fff; border-color:var(--accent); background:var(--accent); cursor:default; }
-    #clock { font-size:14px; font-variant-numeric:tabular-nums; color:#fff; }
-    #behind { font-size:13px; color:var(--muted); }
-    .spacer { flex:1; }
-    .jump { display:flex; align-items:center; gap:6px; }
-    .jump input { background:rgba(255,255,255,.1); color:#fff; border:1px solid rgba(255,255,255,.3); border-radius:6px; padding:5px 6px; font-size:14px; color-scheme:dark; }
-    .jump button { background:rgba(255,255,255,.15); color:#fff; border:0; border-radius:6px; padding:7px 10px; font-size:14px; cursor:pointer; }
-    @media (max-width:560px) { .jump label { display:none; } #behind { display:none; } .row { gap:4px; } }
+    #live { display:inline-flex; align-items:center; gap:6px; font-weight:700; font-size:13px; letter-spacing:.04em; padding:8px 10px; border-radius:999px; border:0; background:transparent; color:#fff; cursor:pointer; min-height:36px; transition:background-color .16s ease; }
+    #live:hover, #live:focus-visible { background:rgba(255,255,255,.16); outline:none; }
+    #live .dot { width:8px; height:8px; border-radius:50%; background:#fff; }
+    #live.on { color:#fff; background:rgba(42,42,42,.35); }
+    #clock { font-size:14px; font-variant-numeric:tabular-nums; color:#fff; padding:0 7px; }
+    #behind { font-size:12px; color:rgba(255,255,255,.78); padding-right:5px; }
+    .jump { display:flex; align-items:center; gap:5px; }
+    .jump input { background:transparent; color:#fff; border:0; border-radius:999px; padding:7px 9px; font-size:14px; color-scheme:dark; transition:background-color .16s ease; }
+    .jump input:hover, .jump input:focus-visible { background:rgba(255,255,255,.16); outline:none; }
+    .jump button { background:transparent; color:#fff; border:0; border-radius:999px; padding:8px 11px; font-size:14px; cursor:pointer; transition:background-color .16s ease; }
+    .jump button:hover, .jump button:focus-visible { background:rgba(255,255,255,.18); outline:none; }
+    @media (max-width:560px) {
+      .jump label { display:none; }
+      #behind { display:none; }
+      #clock { display:none; }
+      .jump input { max-width:112px; }
+      #bottom-docks { position:absolute; z-index:26; left:8px; right:8px; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; align-items:center; justify-content:space-between; min-height:48px; box-sizing:border-box; border:0; border-radius:999px; background:rgba(42,42,42,.35); padding:4px; }
+      #bottom-docks .dock { position:static; min-height:40px; background:transparent; padding:0; }
+      #bottom-left-dock .btn { min-width:32px; padding-inline:7px; }
+      #live { position:fixed; left:auto; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); top:auto; z-index:31; min-height:36px; border:0; background:rgba(42,42,42,.35); }
+      #stage.clip-preview-active #live { display:none; }
+      #zoom { display:inline-grid; place-items:center; }
+    }
 
     #fallback { width:100%; height:100vh; border:0; display:block; }
+    #zoom { display:none; }
+
+    #stage, #stage * { text-shadow:0 1px 2px rgba(0,0,0,.55); }
+    #stage svg { filter:drop-shadow(0 1px 1px rgba(0,0,0,.55)); }
   </style>
   <!-- Google tag (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-238NMVY6RW"></script>
@@ -61,10 +92,13 @@
 </head>
 <body>
   <div id="stage">
-    <a href="index.html" class="back">Back</a>
+    <div id="top-dock">
+      <a id="back-button" href="index.html" class="back" aria-label="Back to buffer settings" title="Back to buffer settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></a>
+      <div id="clip-preview-summary" hidden></div>
+    </div>
+    <button id="unmute" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 12A4.5 4.5 0 0014 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg><span>Tap to unmute</span></button>
     <video id="video" playsinline muted autoplay></video>
     <div id="spinner"></div>
-    <button id="unmute" hidden>🔇 Tap to unmute</button>
     <div id="toast" role="status" aria-live="polite"></div>
 
     <div id="bar">
@@ -73,21 +107,22 @@
         <div id="knob"></div>
         <div id="tip"></div>
       </div>
-      <div class="edge-labels"><span id="edge-start"></span><span>Now</span></div>
-      <div class="row">
+    </div>
+    <div id="bottom-docks">
+      <div id="bottom-left-dock" class="dock">
         <button class="btn" id="play" aria-label="Pause"></button>
         <button class="btn" id="back30" aria-label="Back 30 seconds" title="Back 30s">−30s</button>
         <button class="btn" id="fwd30" aria-label="Forward 30 seconds" title="Forward 30s">+30s</button>
         <button id="live" aria-label="Go to live"><span class="dot"></span>LIVE</button>
         <span id="clock"></span>
         <span id="behind"></span>
-        <span class="spacer"></span>
+      </div>
+      <div id="bottom-right-dock" class="dock">
         <form class="jump" id="jump">
-          <label for="jump-time" style="font-size:13px;color:var(--muted)">Jump to</label>
           <input type="time" id="jump-time" required>
           <button type="submit">Go</button>
         </form>
-        <button class="btn" id="mute" aria-label="Unmute"></button>
+        <button class="btn" id="zoom" aria-label="Square zoom" title="Square zoom"><svg viewBox="0 0 24 24"><path d="M4 4h6v2H6v4H4V4zm10 0h6v6h-2V6h-4V4zM4 14h2v4h4v2H4v-6zm16 0v6h-6v-2h4v-4h2z"/></svg></button>
         <button class="btn" id="fs" aria-label="Fullscreen"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
       </div>
     </div>
@@ -107,8 +142,6 @@
 
   const ICON_PLAY = '<svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>';
   const ICON_PAUSE = '<svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>';
-  const ICON_MUTED = '<svg viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0014 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0021 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 003.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/></svg>';
-  const ICON_SOUND = '<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0014 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg>';
 
   function decodePassword(encoded) {
     if (!encoded) return '';
@@ -126,8 +159,26 @@
   // Browsers without MediaSource (iOS < 17.1): keep the original embed.
   // ---------------------------------------------------------------------------
   if (!window.Hls || !Hls.isSupported()) {
-    stage.innerHTML = '<a href="index.html" class="back">Back</a>' +
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('start') && params.has('duration')) params.set('openBuffer', '1');
+    const backUrl = 'index.html?' + params.toString();
+    stage.innerHTML = '<a id="back-button" href="' + backUrl + '" class="back fallback-back" aria-label="Back to buffer settings" title="Back to buffer settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M11 18l-6-6 6-6"/></svg></a>' +
       '<iframe id="fallback" src="' + FALLBACK_EMBED + '" scrolling="no" frameborder="0" allowtransparency="true" allowfullscreen allow="autoplay; fullscreen"></iframe>';
+
+    let y = null, x = null;
+    stage.addEventListener('touchstart', e => {
+      if (e.touches.length !== 1) return;
+      y = e.touches[0].clientY;
+      x = e.touches[0].clientX;
+    }, { passive: true });
+    stage.addEventListener('touchend', e => {
+      if (y === null) return;
+      const touch = e.changedTouches[0];
+      const dy = touch.clientY - y;
+      const dx = touch.clientX - x;
+      y = null;
+      if (dy > 90 && Math.abs(dx) < 70) window.location.href = backUrl;
+    }, { passive: true });
     return;
   }
 
@@ -144,6 +195,11 @@
   let retriedAt = 0;
   let wokeFromIdleAt = 0;
   let mediaErrors = [];
+
+  const previewParams = new URLSearchParams(window.location.search);
+  const previewStartMs = previewParams.has('start') ? Number(previewParams.get('start')) : NaN;
+  const previewDuration = previewParams.has('duration') ? Number(previewParams.get('duration')) : NaN;
+  let previewBufferGaps = [];
 
   const fmtTime = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
   const fmtShort = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
@@ -172,8 +228,8 @@
       const d = await r.json();
       const t = d.oldest_segment_ts ? Date.parse(d.oldest_segment_ts) : NaN;
       bufferStart = (isFinite(t) && (d.hours_available || 0) > 0) ? t : null;
-    } catch (e) { bufferStart = null; }
-    $('edge-start').textContent = bufferStart ? fmtShort(bufferStart) : '';
+      previewBufferGaps = Array.isArray(d.gaps) ? d.gaps : [];
+    } catch (e) { bufferStart = null; previewBufferGaps = []; }
   }
 
   // ---------------------------------------------------------------------------
@@ -413,7 +469,7 @@
   function fracToT(f) { const a = rangeStart(), b = Date.now(); return a + f * (b - a); }
 
   function renderRanges() {
-    track.querySelectorAll('.avail').forEach(n => n.remove());
+    track.querySelectorAll('.avail, .clip-range, .clip-gap').forEach(n => n.remove());
     const ranges = (rewind && rewind.ranges) || (canRewind() ? [[bufferStart, Date.now()]] : []);
     for (const [a, b] of ranges) {
       const el = document.createElement('div');
@@ -422,6 +478,45 @@
       el.style.left = (l * 100) + '%';
       el.style.width = (Math.max(0, r - l) * 100) + '%';
       track.insertBefore(el, fill);
+    }
+
+    if (isFinite(previewStartMs) && isFinite(previewDuration) && previewDuration > 0) {
+      stage.classList.add('clip-preview-active');
+      const previewEndMs = previewStartMs + previewDuration * 60000;
+      const clipEl = document.createElement('div');
+      clipEl.className = 'clip-range';
+      const l = tToFrac(Math.max(previewStartMs, rangeStart()));
+      const r = tToFrac(Math.min(previewEndMs, Date.now()));
+      clipEl.style.left = (l * 100) + '%';
+      clipEl.style.width = (Math.max(0, r - l) * 100) + '%';
+      track.insertBefore(clipEl, fill);
+
+      const summaryEl = $('clip-preview-summary');
+      if (summaryEl) {
+        const startText = new Date(previewStartMs).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        const endText = new Date(previewEndMs).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+        summaryEl.textContent = `Selected clip: ${startText}–${endText} · ${previewDuration} min`;
+        summaryEl.hidden = false;
+      }
+
+      for (const gap of previewBufferGaps) {
+        const gapStart = Date.parse(gap.start), gapEnd = Date.parse(gap.end);
+        if (!isFinite(gapStart) || !isFinite(gapEnd)) continue;
+        const overlapStart = Math.max(gapStart, previewStartMs), overlapEnd = Math.min(gapEnd, previewEndMs);
+        if (overlapEnd <= overlapStart) continue;
+        const gapEl = document.createElement('div');
+        gapEl.className = 'clip-gap';
+        gapEl.style.position = 'absolute';
+        gapEl.style.top = '-4px';
+        gapEl.style.bottom = '-4px';
+        gapEl.style.background = 'rgba(245,158,11,.55)';
+        gapEl.style.zIndex = '4';
+        gapEl.style.pointerEvents = 'none';
+        const l = tToFrac(overlapStart), r = tToFrac(overlapEnd);
+        gapEl.style.left = (l * 100) + '%';
+        gapEl.style.width = (Math.max(0, r - l) * 100) + '%';
+        track.insertBefore(gapEl, fill);
+      }
     }
   }
 
@@ -438,8 +533,6 @@
     scrub.setAttribute('aria-valuetext', clock.textContent);
     $('play').innerHTML = video.paused ? ICON_PLAY : ICON_PAUSE;
     $('play').setAttribute('aria-label', video.paused ? 'Play' : 'Pause');
-    $('mute').innerHTML = video.muted ? ICON_MUTED : ICON_SOUND;
-    $('mute').setAttribute('aria-label', video.muted ? 'Unmute' : 'Mute');
     unmuteBtn.hidden = !video.muted;
   }
 
@@ -496,7 +589,6 @@
   $('back30').onclick = () => relSeek(-30);
   $('fwd30').onclick = () => relSeek(30);
   liveBtn.onclick = () => { if (mode !== 'live') goLive(); };
-  $('mute').onclick = () => { video.muted = !video.muted; updateUI(); };
   unmuteBtn.onclick = () => { video.muted = false; playVideo(); updateUI(); };
   $('fs').onclick = () => {
     if (document.fullscreenElement) return document.exitFullscreen();
@@ -548,11 +640,93 @@
   // ---------------------------------------------------------------------------
   goLive();
   wake();
-  refreshBufferStatus().then(renderRanges);
+  refreshBufferStatus().then(() => {
+    renderRanges();
+    if (isFinite(previewStartMs) && bufferStart !== null) {
+      const latest = Date.now() - (isFinite(previewDuration) && previewDuration > 0 ? previewDuration * 60000 : 0);
+      const target = Math.max(bufferStart, Math.min(previewStartMs, latest));
+      seekTo(target);
+    }
+  });
   setInterval(() => refreshBufferStatus().then(renderRanges), 60000);
   setInterval(renderRanges, 5000);
   setInterval(updateUI, 250);
   updateUI();
+
+  const livePreviewParams = new URLSearchParams(window.location.search);
+  if (livePreviewParams.has('start') && livePreviewParams.has('duration')) livePreviewParams.set('openBuffer', '1');
+  const liveBackUrl = 'index.html?' + livePreviewParams.toString();
+
+  function wireLiveBack() {
+    const backButton = $('back-button');
+    if (backButton) {
+      backButton.href = liveBackUrl;
+      backButton.addEventListener('click', e => {
+        e.preventDefault();
+        window.location.href = liveBackUrl;
+      });
+    }
+  }
+
+  wireLiveBack();
+  let swipeStartY = null;
+  let swipeStartX = null;
+  stage.addEventListener('touchstart', e => {
+    if (e.touches.length !== 1) return;
+    swipeStartY = e.touches[0].clientY;
+    swipeStartX = e.touches[0].clientX;
+  }, { passive: true });
+  stage.addEventListener('touchend', e => {
+    if (swipeStartY === null) return;
+    const touch = e.changedTouches[0];
+    const dy = touch.clientY - swipeStartY;
+    const dx = touch.clientX - (swipeStartX ?? touch.clientX);
+    swipeStartY = null;
+    swipeStartX = null;
+    if (dy > 90 && Math.abs(dx) < 70) window.location.href = liveBackUrl;
+  }, { passive: true });
+
+  let squareZoom = false;
+  let pinchDistance = null;
+
+  function setSquareZoom(enabled) {
+    squareZoom = enabled;
+    if (enabled) {
+      video.style.objectFit = 'cover';
+      const size = Math.min(window.innerWidth, window.innerHeight);
+      video.style.width = size + 'px';
+      video.style.height = size + 'px';
+      video.style.marginLeft = ((window.innerWidth - size) / 2) + 'px';
+      video.style.marginTop = ((window.innerHeight - size) / 2) + 'px';
+    } else {
+      video.style.objectFit = 'contain';
+      video.style.width = '100%';
+      video.style.height = '100%';
+      video.style.marginLeft = '0';
+      video.style.marginTop = '0';
+    }
+  }
+
+  const zoomBtn = $('zoom');
+  if (zoomBtn) zoomBtn.onclick = () => setSquareZoom(!squareZoom);
+
+  stage.addEventListener('touchstart', e => {
+    if (e.touches.length === 2) {
+      const dx = e.touches[0].clientX - e.touches[1].clientX;
+      const dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchDistance = Math.hypot(dx, dy);
+    }
+  }, { passive: true });
+  stage.addEventListener('touchmove', e => {
+    if (!squareZoom || e.touches.length !== 2 || pinchDistance === null) return;
+    const dx = e.touches[0].clientX - e.touches[1].clientX;
+    const dy = e.touches[0].clientY - e.touches[1].clientY;
+    const distance = Math.hypot(dx, dy);
+    if (distance < pinchDistance * 0.82) {
+      setSquareZoom(false);
+      pinchDistance = null;
+    }
+  }, { passive: true });
 })();
 </script>
 </body>
