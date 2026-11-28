@@ -94,11 +94,14 @@ function showLockoutScreen(msRemaining) {
 // Initialization
 // ==========================================
 function updateRecordingNamePlaceholders() {
-	const sunday = new Date();
-	// Keep today's date on Sundays, including when recovering a past broadcast.
-	sunday.setDate(sunday.getDate() + (7 - sunday.getDay()) % 7);
-	const date = `${sunday.getMonth() + 1}/${sunday.getDate()}/${String(sunday.getFullYear()).slice(-2)}`;
+	const now = new Date();
+	const daysUntilSunday = (7 - now.getDay()) % 7;
 	for (const id of ['recording-name', 'clip-recording-name']) {
+		const sunday = new Date(now);
+		// Normal recordings roll forward at 10 AM; buffer recordings keep Sunday all day.
+		const useNextWeek = id === 'recording-name' && daysUntilSunday === 0 && now.getHours() >= 10;
+		sunday.setDate(now.getDate() + daysUntilSunday + (useNextWeek ? 7 : 0));
+		const date = `${sunday.getMonth() + 1}/${sunday.getDate()}/${String(sunday.getFullYear()).slice(-2)}`;
 		const input = document.getElementById(id);
 		if (input) input.placeholder = `e.g. 10AM ${date}`;
 	}
@@ -212,14 +215,20 @@ document.addEventListener("DOMContentLoaded", () => {
 	const clipStartInput = document.getElementById('clip-start');
 	if (clipStartInput) {
 		clipStartInput.addEventListener('input', () => {
-			updateClipTimeHelper();
+			updateClipSelection();
 			checkGapWarning();
 		});
 	}
 	const clipDurationInput = document.getElementById('clip-duration');
 	if (clipDurationInput) {
-		clipDurationInput.addEventListener('input', checkGapWarning);
+		clipDurationInput.addEventListener('input', () => {
+			updateClipSelection();
+			checkGapWarning();
+		});
 	}
+	 document.querySelectorAll('.clip-preset').forEach(button => {
+		button.addEventListener('click', () => setClipPreset(parseInt(button.dataset.minutesAgo, 10)));
+	});
 });
 
 // ==========================================
@@ -373,6 +382,11 @@ function showMainApp() {
 	switchTab('recordings');
 	loadRecordings();
 	loadPriorityAvailability();
+
+	const returnParams = new URLSearchParams(window.location.search);
+	if (returnParams.get('openBuffer') === '1' && !bufferSectionOpen) {
+		toggleBufferSection();
+	}
 }
 
 // Only show the Priority checkbox when the server has the cloud backup configured
@@ -460,6 +474,7 @@ async function loadBufferStatus() {
 	const dotEl = document.getElementById('buffer-status-dot');
 	const textEl = document.getElementById('buffer-status-text');
 	const submitBtn = document.getElementById('clip-submit');
+	const previewBtn = document.getElementById('clip-preview');
 	const formInputIds = ['clip-recording-name', 'clip-start', 'clip-duration'];
 
 	try {
@@ -484,16 +499,26 @@ async function loadBufferStatus() {
 				textEl.textContent = `Buffer active — last ${parts.join(' ')} available`;
 				textEl.className = 'text-sm text-green-700 font-medium';
 			} else {
-				textEl.textContent = 'Buffer offline — clips unavailable';
+				textEl.textContent = 'Buffer offline — usable footage may still be available';
 				textEl.className = 'text-sm text-red-600 font-medium';
 			}
 		}
 
-		if (submitBtn) submitBtn.disabled = !running;
 		formInputIds.forEach(id => {
 			const el = document.getElementById(id);
 			if (el) el.disabled = !running;
 		});
+		document.querySelectorAll('.clip-preset').forEach(button => button.disabled = !running);
+		if (submitBtn) submitBtn.disabled = !running;
+		if (previewBtn) previewBtn.disabled = !running;
+
+		if (running) {
+			const startEl = document.getElementById('clip-start');
+			const durationEl = document.getElementById('clip-duration');
+			if (startEl && !startEl.value) setClipPreset(durationEl?.value ? 60 : 60);
+			updateClipSelection();
+		}
+		restoreClipPreviewState();
 
 	} catch (e) {
 		if (dotEl) dotEl.className = 'inline-block w-2.5 h-2.5 rounded-full flex-shrink-0 bg-gray-400';
@@ -501,128 +526,154 @@ async function loadBufferStatus() {
 	}
 }
 
-function updateClipTimeHelper() {
+function formatLocalDateTimeValue(ms) {
+	const d = new Date(ms);
+	const pad = n => String(n).padStart(2, '0');
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function getClipSelection() {
 	const startEl = document.getElementById('clip-start');
+	const durationEl = document.getElementById('clip-duration');
+	const startMs = startEl?.value ? new Date(startEl.value).getTime() : NaN;
+	const duration = durationEl?.value ? parseInt(durationEl.value, 10) : NaN;
+	return { startMs, duration, endMs: isFinite(startMs) && isFinite(duration) ? startMs + duration * 60000 : NaN };
+}
+
+function getBufferBounds() {
+	let oldest = bufferStatusData?.oldest_segment_ts ? Date.parse(bufferStatusData.oldest_segment_ts) : NaN;
+	if (!isFinite(oldest) && bufferStatusData?.hours_available) {
+		oldest = Date.now() - bufferStatusData.hours_available * 3600000;
+	}
+	return { oldest: isFinite(oldest) ? oldest : null, now: Date.now() };
+}
+
+function setClipPreset(minutesAgo) {
+	const durationEl = document.getElementById('clip-duration');
+	const durationMinutes = minutesAgo;
+	if (durationEl) durationEl.value = String(durationMinutes);
+
+	const startEl = document.getElementById('clip-start');
+	if (!startEl) return;
+	const target = Date.now() - minutesAgo * 60000;
+	const { oldest } = getBufferBounds();
+	const latest = Date.now() - durationMinutes * 60000;
+	const lowerBound = oldest || target;
+	const constrained = latest < lowerBound ? lowerBound : Math.max(lowerBound, Math.min(target, latest));
+	startEl.value = formatLocalDateTimeValue(constrained);
+	updateClipSelection();
+	checkGapWarning();
+}
+
+function updateClipSelection() {
+	const startEl = document.getElementById('clip-start');
+	const durationEl = document.getElementById('clip-duration');
 	const helperEl = document.getElementById('clip-start-helper');
-	if (!startEl || !helperEl) return;
-	const mins = parseInt(startEl.value, 10);
-	if (isNaN(mins) || mins <= 0) { helperEl.textContent = ''; return; }
+	const summaryEl = document.getElementById('clip-range-summary');
+	const previewBtn = document.getElementById('clip-preview');
+	const submitBtn = document.getElementById('clip-submit');
+	if (!startEl || !durationEl) return;
 
-	const wallTime = new Date(Date.now() - mins * 60000);
-	const now = new Date();
-	const yesterday = new Date(now); yesterday.setDate(yesterday.getDate() - 1);
-	const isToday = wallTime.toDateString() === now.toDateString();
-	const isYesterday = wallTime.toDateString() === yesterday.toDateString();
+	const duration = parseInt(durationEl.value, 10);
+	const validDuration = isFinite(duration) && duration >= 1 && duration <= 180;
+	const { oldest, now } = getBufferBounds();
+	const latest = now - (validDuration ? duration * 60000 : 0);
 
-	const timeStr = wallTime.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
-	let label;
-	if (isToday) label = `${timeStr} today`;
-	else if (isYesterday) label = `${timeStr} yesterday`;
-	else label = wallTime.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+	if (oldest) startEl.min = formatLocalDateTimeValue(oldest);
+	startEl.max = formatLocalDateTimeValue(latest);
 
-	helperEl.textContent = `= ${label}`;
+	const { startMs, endMs } = getClipSelection();
+	let valid = validDuration && isFinite(startMs) && isFinite(endMs);
+	let message = '';
+
+	if (valid && oldest && startMs < oldest) {
+		valid = false;
+		message = 'The clip start is before available buffer footage.';
+	}
+	if (valid && endMs > now + 1000) {
+		valid = false;
+		message = 'The clip would end in the future. Choose an earlier start.';
+	}
+
+	if (valid) {
+		const startText = new Date(startMs).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+		const endText = new Date(endMs).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+		const sameDay = new Date(startMs).toDateString() === new Date(endMs).toDateString();
+		const endLabel = sameDay
+			? new Date(endMs).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+			: endText;
+		if (helperEl) helperEl.textContent = '';
+		if (summaryEl) summaryEl.textContent = '';
+	} else {
+		if (helperEl) helperEl.textContent = message || 'Choose a valid start time and duration.';
+		if (summaryEl) summaryEl.textContent = '';
+	}
+
+	document.querySelectorAll('.clip-preset').forEach(button => {
+		const mins = parseInt(button.dataset.minutesAgo, 10);
+		const target = Date.now() - mins * 60000;
+		button.classList.toggle('bg-blue-50', valid && Math.abs(startMs - target) < 60000);
+		button.classList.toggle('border-blue-500', valid && Math.abs(startMs - target) < 60000);
+		button.classList.toggle('text-blue-700', valid && Math.abs(startMs - target) < 60000);
+	});
+
+	if (previewBtn) previewBtn.disabled = !valid || bufferStatusData?.running !== true;
+	if (submitBtn && bufferStatusData?.running === true) submitBtn.disabled = !valid;
+	return valid;
 }
 
 function checkGapWarning() {
 	const warningEl = document.getElementById('buffer-gap-warning');
 	if (!warningEl || !bufferStatusData) return;
 
-	const startMins = parseInt((document.getElementById('clip-start') || {}).value, 10);
-	const durMins = parseInt((document.getElementById('clip-duration') || {}).value, 10);
-	if (isNaN(startMins) || isNaN(durMins) || startMins <= 0 || durMins <= 0) {
+	const { startMs, endMs } = getClipSelection();
+	if (!isFinite(startMs) || !isFinite(endMs)) {
 		warningEl.classList.add('hidden');
 		return;
 	}
 
-	const clipStart = new Date(Date.now() - startMins * 60000);
-	const clipEnd = new Date(clipStart.getTime() + durMins * 60000);
-	const gaps = bufferStatusData.gaps || [];
-
-	const overlaps = gaps.some(gap => {
+	const overlaps = (bufferStatusData.gaps || []).some(gap => {
 		try {
-			return new Date(gap.start) < clipEnd && new Date(gap.end) > clipStart;
+			return new Date(gap.start).getTime() < endMs && new Date(gap.end).getTime() > startMs;
 		} catch (e) { return false; }
 	});
 
 	warningEl.classList.toggle('hidden', !overlaps);
 }
 
-async function handleClipSubmit() {
-	const errorEl = document.getElementById('buffer-clip-error');
-	if (errorEl) errorEl.classList.add('hidden');
-
-	const recordingName = ((document.getElementById('clip-recording-name') || {}).value || '').trim();
-	const startMins = parseInt((document.getElementById('clip-start') || {}).value, 10);
-	const durMins = parseInt((document.getElementById('clip-duration') || {}).value, 10);
-
-	if (!recordingName) return showClipError('Recording name cannot be empty.');
-	if (isNaN(startMins) || startMins <= 0) return showClipError('Start time must be a positive number of minutes.');
-	if (isNaN(durMins) || durMins < 1 || durMins > 180) return showClipError('Duration must be between 1 and 180 minutes.');
-
-	const hoursAvail = bufferStatusData ? (bufferStatusData.hours_available || 0) : 0;
-	const minsAvail = Math.floor(hoursAvail * 60);
-	if (startMins > minsAvail) return showClipError(`Start time exceeds available buffer (${minsAvail} minutes available).`);
-	if (startMins - durMins < 0) return showClipError('Clip would extend into the future — reduce duration or start further back.');
-
-	const submitBtn = document.getElementById('clip-submit');
-	if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Submitting...'; }
-
-	try {
-		const res = await apiCall('/buffer/clip', 'POST', {
-			recording_name: recordingName,
-			start_minutes_ago: startMins,
-			duration_minutes: durMins
-		});
-		const data = await res.json();
-
-		if (!res.ok) {
-			showClipError(data.error || 'Failed to submit clip request.');
-			return;
-		}
-
-		// Clear form
-		['clip-recording-name', 'clip-start', 'clip-duration'].forEach(id => {
-			const el = document.getElementById(id); if (el) el.value = '';
-		});
-		const helperEl = document.getElementById('clip-start-helper'); if (helperEl) helperEl.textContent = '';
-		const gapEl = document.getElementById('buffer-gap-warning'); if (gapEl) gapEl.classList.add('hidden');
-
-		loadRecordings();
-		pollClipUntilDone(data.job_id);
-
-	} catch (e) {
-		showClipError(e.message || 'Request failed.');
-	} finally {
-		if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Extract Clip'; }
-	}
+function handleClipPreview() {
+	if (!updateClipSelection()) return;
+	const { startMs, duration } = getClipSelection();
+	const name = ((document.getElementById('clip-recording-name') || {}).value || '').trim();
+	const params = new URLSearchParams({
+		start: String(Math.round(startMs)),
+		duration: String(duration),
+		openBuffer: '1'
+	});
+	if (name) params.set('name', name);
+	window.location.href = `live.html?${params.toString()}`;
 }
 
-function showClipError(msg) {
-	const el = document.getElementById('buffer-clip-error');
-	if (!el) return;
-	el.textContent = msg;
-	el.classList.remove('hidden');
-}
+function restoreClipPreviewState() {
+	const params = new URLSearchParams(window.location.search);
+	if (!params.has('start') || !params.has('duration')) return;
+	const startMs = Number(params.get('start'));
+	const duration = Number(params.get('duration'));
+	if (!isFinite(startMs) || !isFinite(duration) || duration < 1 || duration > 180) return;
 
-async function pollClipUntilDone(jobId) {
-	if (clipPollingInterval) clearInterval(clipPollingInterval);
-	let attempts = 0;
-	clipPollingInterval = setInterval(async () => {
-		attempts++;
-		try {
-			const res = await apiCall(`/status/${jobId}`);
-			if (!res.ok) return;
-			const data = await res.json();
-			const status = (data.status || '').toLowerCase();
-			loadRecordings();
-			if (['done', 'error', 'cancelled'].includes(status) || attempts >= 60) {
-				clearInterval(clipPollingInterval);
-				clipPollingInterval = null;
-			}
-		} catch (e) {
-			console.error('Clip polling error:', e);
-		}
-	}, 5000);
+	if (!bufferSectionOpen) toggleBufferSection();
+	const startEl = document.getElementById('clip-start');
+	const durationEl = document.getElementById('clip-duration');
+	const nameEl = document.getElementById('clip-recording-name');
+	if (durationEl) durationEl.value = String(duration);
+	if (startEl) startEl.value = formatLocalDateTimeValue(startMs);
+	if (nameEl && params.has('name')) nameEl.value = params.get('name');
+	updateClipSelection();
+	checkGapWarning();
+
+	requestAnimationFrame(() => {
+		document.getElementById('btn-toggle-buffer')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+	});
 }
 
 // ==========================================
@@ -1335,9 +1386,10 @@ async function updateAdminStats(logs) {
 			fetchR2Usage()
 		]);
 		if (!recordingsRes.ok) throw new Error('Failed to fetch recordings');
+	
 		const recordings = await recordingsRes.json();
 		const total = recordings.length || 0;
-		const currentMonth = new Date().getMonth();
+			const currentMonth = new Date().getMonth();
 		const currentYear = new Date().getFullYear();
 		const thisMonth = recordings.filter(r => { const d = new Date(r.startTime || r.start_time || r.created_at); return d.getMonth() === currentMonth && d.getFullYear() === currentYear; }).length;
 		const active = recordings.filter(r => ['recording','pending','uploading'].includes(((r.status||'')+"").toLowerCase())).length;
@@ -1369,7 +1421,7 @@ window.eraseRecord = async function(id) {
             throw new Error(error.error || 'Erase failed');
         }
         loadAdminRecordings();
-        loadRecordings();
+               loadRecordings();
     } catch (e) { alert('Error erasing record: ' + e.message); }
 };
 
@@ -1573,3 +1625,77 @@ window.watchRecording = async function(id) {
         alert('Watch failed: ' + (e.message || e));
     }
 };
+
+// Buffer clip extraction handlers
+async function handleClipSubmit() {
+	const errorEl = document.getElementById('buffer-clip-error');
+	if (errorEl) errorEl.classList.add('hidden');
+
+	const recordingName = ((document.getElementById('clip-recording-name') || {}).value || '').trim();
+	const { startMs, duration: durMins } = getClipSelection();
+
+	if (!recordingName) return showClipError('Recording name cannot be empty.');
+	if (!updateClipSelection()) return showClipError('Choose a valid clip start and duration within the available buffer.');
+
+	const startMins = Math.max(1, Math.ceil((Date.now() - startMs) / 60000));
+	const submitBtn = document.getElementById('clip-submit');
+	if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Extracting...'; }
+
+	try {
+		const res = await apiCall('/buffer/clip', 'POST', {
+			recording_name: recordingName,
+			start_minutes_ago: startMins,
+			duration_minutes: durMins
+		});
+		const data = await res.json().catch(() => ({}));
+		if (!res.ok) return showClipError(data.error || 'Failed to submit clip request.');
+
+		['clip-recording-name', 'clip-start', 'clip-duration'].forEach(id => {
+			const el = document.getElementById(id); if (el) el.value = '';
+		});
+		const helperEl = document.getElementById('clip-start-helper'); if (helperEl) helperEl.textContent = '';
+		const gapEl = document.getElementById('buffer-gap-warning'); if (gapEl) gapEl.classList.add('hidden');
+
+		const url = new URL(window.location.href);
+		['start', 'duration', 'openBuffer', 'name'].forEach(key => url.searchParams.delete(key));
+		history.replaceState(null, '', url.pathname + url.search + url.hash);
+
+		loadRecordings();
+		pollClipUntilDone(data.job_id);
+	} catch (e) {
+		showClipError(e.message || 'Request failed.');
+	} finally {
+		if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = 'Extract Clip'; }
+	}
+}
+
+function showClipError(msg) {
+	const el = document.getElementById('buffer-clip-error');
+	if (!el) return;
+	el.textContent = msg;
+	el.classList.remove('hidden');
+}
+
+async function pollClipUntilDone(jobId) {
+	if (!jobId) return;
+	if (clipPollingInterval) clearInterval(clipPollingInterval);
+	let attempts = 0;
+	clipPollingInterval = setInterval(async () => {
+		attempts++;
+		try {
+			const res = await apiCall(`/status/${jobId}`);
+			if (!res.ok) return;
+			const data = await res.json();
+			const status = String(data.status || '').toLowerCase();
+			if (['done', 'error', 'cancelled', 'canceled'].includes(status)) {
+				clearInterval(clipPollingInterval);
+				clipPollingInterval = null;
+				loadRecordings();
+			}
+		} catch (e) { /* keep polling */ }
+		if (attempts >= 60 && clipPollingInterval) {
+			clearInterval(clipPollingInterval);
+			clipPollingInterval = null;
+		}
+	}, 5000);
+}
