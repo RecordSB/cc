@@ -6,6 +6,8 @@
     <title>RecordSB</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+    <link rel="apple-touch-icon" href="assets/favicon.svg">
 </head>
  <!-- Google tag (gtag.js) -->
 <script async src="https://www.googletagmanager.com/gtag/js?id=G-238NMVY6RW"></script>
@@ -22,7 +24,7 @@
     <div id="login-screen" class="flex items-center justify-center min-h-screen">
         <div class="bg-white p-8 rounded-xl shadow-lg max-w-sm w-full">
             <div class="text-center mb-6">
-                <h1 class="text-2xl font-bold text-gray-800">St. Bernadette Livestream Recorder</h1>
+                <img src="assets/recordsb-logo.svg" alt="RecordSB" class="recordsb-brand-logo mx-auto">
                 <p class="text-gray-500 text-sm mt-1">Please log in to continue</p>
             </div>
             <form id="login-form" class="space-y-4">
@@ -43,7 +45,7 @@
     <!-- MAIN APP -->
     <div id="main-app" class="hidden max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <header class="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
-            <h1 class="text-2xl sm:text-3xl font-bold text-gray-900 tracking-tight">St. Bernadette Livestream Recorder</h1>
+            <img src="assets/recordsb-logo.svg" alt="RecordSB" class="recordsb-brand-logo">
             <nav id="main-nav" class="flex sm:flex-row flex-col sm:space-x-2 space-y-2 sm:space-y-0 bg-gray-200 p-1 rounded-lg items-center">
                 <button id="nav-recordings" class="w-full sm:w-auto px-4 py-2 text-sm font-medium rounded-md transition-colors active bg-white shadow text-gray-900">Recordings</button>
                 <button id="nav-admin" class="hidden w-full sm:w-auto px-4 py-2 text-sm font-medium rounded-md transition-colors text-gray-600 hover:text-gray-900">Admin</button>
