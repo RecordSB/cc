@@ -59,7 +59,7 @@
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                         <div class="md:col-span-2">
                             <label for="recording-name" class="block text-sm font-medium text-gray-700">Recording Name</label>
-                            <input type="text" id="recording-name" placeholder="e.g. 10AM 6.14.26" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                            <input type="text" id="recording-name" placeholder="e.g. 10AM" required class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
                         </div>
                         <div>
                             <label for="start-time" class="block text-sm font-medium text-gray-700">Start Time</label>
@@ -130,14 +130,20 @@
                                 </label>
                                 <input type="text" id="clip-recording-name"
                                     class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                                    placeholder="e.g. 10AM 6.14.26">
+                                    placeholder="e.g. 10AM">
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div>
-                                    <label for="clip-start" class="block text-sm font-medium text-gray-700">Start (Minutes Ago)</label>
-                                    <input type="number" id="clip-start" min="1"
+                                    <label for="clip-start" class="block text-sm font-medium text-gray-700">Clip Start</label>
+                                    <input type="datetime-local" id="clip-start" step="60"
                                         class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
-                                        placeholder="e.g. 90">
+                                        disabled>
+                                    <div id="clip-start-presets" class="mt-2 flex flex-wrap gap-2" aria-label="Quick clip start options">
+                                        <button type="button" data-minutes-ago="15" class="clip-preset px-2.5 py-1 text-xs font-medium rounded-full border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">15m ago</button>
+                                        <button type="button" data-minutes-ago="30" class="clip-preset px-2.5 py-1 text-xs font-medium rounded-full border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">30m ago</button>
+                                        <button type="button" data-minutes-ago="60" class="clip-preset px-2.5 py-1 text-xs font-medium rounded-full border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">1h ago</button>
+                                        <button type="button" data-minutes-ago="120" class="clip-preset px-2.5 py-1 text-xs font-medium rounded-full border border-gray-300 text-gray-600 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">2h ago</button>
+                                    </div>
                                     <p id="clip-start-helper" class="mt-1 text-xs text-blue-600 min-h-[1rem]"></p>
                                 </div>
                                 <div>
@@ -147,10 +153,15 @@
                                     <input type="number" id="clip-duration" min="1" max="180"
                                         class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm"
                                         placeholder="e.g. 60">
+                                    <p id="clip-range-summary" class="mt-2 text-sm font-medium text-gray-700 min-h-[1.25rem]"></p>
                                 </div>
                             </div>
                             <div id="buffer-clip-error" class="hidden text-sm text-red-600 bg-red-50 p-3 rounded-md"></div>
-                            <div class="flex justify-end pt-2">
+                            <div class="flex flex-col sm:flex-row sm:justify-end gap-3 pt-2">
+                                <button type="button" id="clip-preview" onclick="handleClipPreview()"
+                                    class="w-full sm:w-auto inline-flex justify-center px-5 py-2 text-sm font-medium rounded-md border border-gray-300 text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+                                    Preview Clip
+                                </button>
                                 <button type="button" id="clip-submit" onclick="handleClipSubmit()"
                                     class="w-full sm:w-auto inline-flex justify-center py-2 px-6 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
                                     Extract Clip
