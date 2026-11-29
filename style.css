@@ -117,6 +117,12 @@
 		overflow-x: hidden;
 	}
 
+	html.recording-clip-page,
+	body.recording-clip-page {
+		overflow-x: clip;
+		overflow-y: visible;
+	}
+
 	/* Slightly smaller paddings for tight screens */
 	.p-6 { padding: 1rem; }
 
