@@ -46,7 +46,7 @@
 
     #bottom-docks { position:static; }
     .dock { position:absolute; z-index:26; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; align-items:center; gap:3px; min-height:48px; box-sizing:border-box; border:0; border-radius:999px; background:rgba(42,42,42,.35); padding:4px; transition:opacity .25s ease; }
-    #bottom-left-dock { left:12px; }
+    #bottom-left-dock { left:12px; } 
     #bottom-right-dock { right:12px; }
     .dock .btn { color:#fff; }
     .btn { background:transparent; border:0; color:#fff; font-size:15px; padding:7px 9px; border-radius:999px; cursor:pointer; line-height:1; min-width:36px; min-height:36px; transition:background-color .16s ease, color .16s ease; }
@@ -66,12 +66,12 @@
     @media (max-width:560px) {
       .jump label { display:none; }
       #behind { display:none; }
-      #clock { display:none; }
-      .jump input { max-width:112px; }
+      #clock { display:inline; font-size:12px; padding:0 3px; white-space:nowrap; }
+      #jump { display:none; }
       #bottom-docks { position:absolute; z-index:26; left:8px; right:8px; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; align-items:center; justify-content:space-between; min-height:48px; box-sizing:border-box; border:0; border-radius:999px; background:rgba(42,42,42,.35); padding:4px; }
       #bottom-docks .dock { position:static; min-height:40px; background:transparent; padding:0; }
-      #bottom-left-dock .btn { min-width:32px; padding-inline:7px; }
-      #live { position:fixed; left:auto; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); top:auto; z-index:31; min-height:36px; border:0; background:rgba(42,42,42,.35); }
+      #bottom-left-dock .btn { min-width:30px; padding-inline:5px; }
+      #live { position:fixed; left:auto; right:12px; top:12px; bottom:auto; z-index:31; min-height:36px; border:0; background:rgba(42,42,42,.35); }
       #stage.clip-preview-active #live { display:none; }
       #zoom { display:inline-grid; place-items:center; }
     }
@@ -180,6 +180,7 @@
   let rewindFetch = null;          // in-flight playlist promise
   let dragging = false, dragT = null;
   let pendingSeekT = null;         // wall-clock target while a source is loading
+  let pausedLiveT = null;
   let retriedAt = 0;
   let wokeFromIdleAt = 0;
   let mediaErrors = [];
@@ -301,6 +302,7 @@
   function newHls(nextMode) {
     if (hls) { hls.destroy(); hls = null; }
     mode = nextMode;
+    pausedLiveT = null;
     const cfg = nextMode === 'live'
       ? { lowLatencyMode: false, liveSyncDurationCount: 2 }
       : {
@@ -407,7 +409,13 @@
       return (hls && hls.playingDate && hls.playingDate.getTime()) || posToTime(video.currentTime);
     }
     const lat = hls && isFinite(hls.latency) ? hls.latency : 0;
-    return Date.now() - lat * 1000;
+    const liveT = Date.now() - lat * 1000;
+    if (video.paused) {
+      if (pausedLiveT === null) pausedLiveT = liveT;
+      return pausedLiveT;
+    }
+    pausedLiveT = null;
+    return liveT;
   }
 
   // At the end of the rewind snapshot: continue with newer footage, or hand off to live.
