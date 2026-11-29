@@ -255,13 +255,59 @@ async function loadClipByHash() {
 
 function recordingExpiryText(expiresAt) {
     if (!expiresAt) return '';
-    const expiryMs = new Date(expiresAt).getTime();
+    const expiryMs = parseRecordingDate(expiresAt)?.getTime();
     if (!Number.isFinite(expiryMs)) return '';
     const remaining = expiryMs - Date.now();
-    if (remaining <= 0) return 'deletion due';
-    if (remaining >= 24 * 3600 * 1000) return `deletes in ${Math.floor(remaining / (24 * 3600 * 1000))}d`;
-    if (remaining >= 3600 * 1000) return `deletes in ${Math.floor(remaining / (3600 * 1000))}h`;
-    return 'deletes in <1hr';
+    if (remaining <= 0) return 'Deletion due';
+    const days = Math.ceil(remaining / (24 * 3600 * 1000));
+    return `Auto-deletes in ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
+function parseRecordingDate(value) {
+    if (value === null || value === undefined || value === '') return null;
+    if (value instanceof Date) return Number.isFinite(value.getTime()) ? value : null;
+
+    if (typeof value === 'number' || /^\d+$/.test(String(value).trim())) {
+        const numeric = Number(value);
+        const timestamp = numeric < 1e12 ? numeric * 1000 : numeric;
+        const date = new Date(timestamp);
+        return Number.isFinite(date.getTime()) ? date : null;
+    }
+
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function recordingDurationText(rec) {
+    const minuteFields = ['duration_minutes', 'durationMinutes', 'duration_mins', 'durationMins', 'length_minutes', 'lengthMinutes'];
+    const secondsFields = ['duration_seconds', 'durationSeconds'];
+    let value;
+
+    for (const field of minuteFields) {
+        if (rec[field] !== null && rec[field] !== undefined && String(rec[field]).trim() !== '') {
+            value = rec[field];
+            break;
+        }
+    }
+    if (value === undefined) {
+        for (const field of secondsFields) {
+            if (rec[field] !== null && rec[field] !== undefined && String(rec[field]).trim() !== '') {
+                const seconds = Number(rec[field]);
+                if (Number.isFinite(seconds)) value = Math.round(seconds / 60);
+                break;
+            }
+        }
+    }
+    if (value === undefined) value = rec.duration ?? rec.length;
+    if (value === null || value === undefined || String(value).trim() === '') return '-';
+
+    if (typeof value === 'number' || /^\d+(\.\d+)?$/.test(String(value).trim())) {
+        const minutes = Number(value);
+        return Number.isFinite(minutes) ? `${minutes} min` : '-';
+    }
+
+    const text = String(value).trim();
+    return text.replace(/\bminutes?\b/ig, 'min').replace(/\bmins\b/ig, 'min');
 }
 
 function renderClipDetails(rec) {
@@ -270,10 +316,9 @@ function renderClipDetails(rec) {
 
     const id = rec.id || rec.jobId;
     const recName = rec.recording_name || rec.recordingName || 'Untitled Recording';
-    const createdAt = rec.created_at || rec.startTime || rec.start_time;
-    const durationMins = rec.duration_minutes || rec.durationMinutes || '-';
+    const createdAt = rec.created_at || rec.createdAt || rec.startTime || rec.start_time || rec.started_at;
+    const createdDate = parseRecordingDate(createdAt);
     const views = Number(rec.download_count || rec.downloadCount || 0) + Number(rec.watch_count || rec.watchCount || 0);
-    const status = (rec.status || 'done').toLowerCase();
 
     const headerName = document.getElementById('clip-header-name');
     if (headerName) {
@@ -284,59 +329,48 @@ function renderClipDetails(rec) {
     const titleEl = document.getElementById('clip-title');
     if (titleEl) titleEl.textContent = recName;
 
+    const kindBadgeEl = document.getElementById('clip-kind-badge');
+    if (kindBadgeEl) kindBadgeEl.classList.toggle('hidden', !['clip', 'buffer_clip'].includes(String(rec.job_type || '').toLowerCase()));
+
     document.title = `View ${recName} on RecordSB`;
 
     const dateEl = document.getElementById('clip-date');
     if (dateEl) {
-        dateEl.textContent = createdAt ? new Date(createdAt).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '-';
+        dateEl.textContent = createdDate ? createdDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }) : '-';
     }
+
+    const timeEl = document.getElementById('clip-time');
+    if (timeEl) timeEl.textContent = createdDate ? createdDate.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '-';
 
     const durationEl = document.getElementById('clip-duration');
-    if (durationEl) durationEl.textContent = `${durationMins} mins`;
-
-    const badgeEl = document.getElementById('clip-status-badge');
-    if (badgeEl) {
-        badgeEl.textContent = status;
-        badgeEl.className = `badge badge-${status}`;
-    }
+    if (durationEl) durationEl.textContent = recordingDurationText(rec);
 
     const autodeleteEl = document.getElementById('clip-autodelete');
     if (autodeleteEl) {
         const expiryText = recordingExpiryText(rec.expires_at);
-        autodeleteEl.textContent = expiryText ? `• ${expiryText}` : '';
+        autodeleteEl.textContent = expiryText;
         autodeleteEl.classList.toggle('hidden', !expiryText);
     }
 
     const viewsEl = document.getElementById('clip-views');
     if (viewsEl) viewsEl.textContent = views;
 
-    const typeEl = document.getElementById('clip-type');
-    if (typeEl) typeEl.textContent = rec.job_type === 'clip' ? 'Buffer Clip' : 'Livestream Recording';
-
-    const idEl = document.getElementById('clip-id');
-    if (idEl) idEl.textContent = id;
-
-    const deletionStatusEl = document.getElementById('clip-deletion-status');
-    if (deletionStatusEl) deletionStatusEl.textContent = 'Active (Stored)';
-
     const actionButtonsContainer = document.getElementById('clip-action-buttons');
-    const headerActionsContainer = document.getElementById('header-actions');
-
     const buttonsHtml = `
         <button class="action-share inline-flex items-center px-3 py-2 border border-gray-300 text-xs font-medium rounded-md shadow-sm text-gray-700 bg-white hover:bg-gray-50 focus:outline-none">
-            <svg class="w-4 h-4 mr-1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M1 18.5088C1 13.1679 4.90169 8.77098 9.99995 7.84598V5.51119C9.99995 3.63887 12.1534 2.58563 13.6313 3.73514L21.9742 10.224C23.1323 11.1248 23.1324 12.8752 21.9742 13.7761L13.6314 20.2649C12.1534 21.4144 10 20.3612 10 18.4888V16.5189C7.74106 16.9525 5.9625 18.1157 4.92778 19.6838C4.33222 20.5863 3.30568 20.7735 2.55965 20.5635C1.80473 20.3511 1.00011 19.6306 1 18.5088ZM12.4034 5.31385C12.2392 5.18613 11.9999 5.30315 11.9999 5.51119V9.41672C11.9999 9.55479 11.8873 9.66637 11.7493 9.67008C8.09094 9.76836 4.97774 12.0115 3.66558 15.1656C3.46812 15.6402 3.31145 16.1354 3.19984 16.6471C3.07554 17.217 3.00713 17.8072 3.00053 18.412C3.00018 18.4442 3 18.4765 3 18.5088C3.00001 18.6437 3.18418 18.6948 3.25846 18.5822C3.27467 18.5577 3.29101 18.5332 3.30747 18.5088C3.30748 18.5088 3.30746 18.5088 3.30747 18.5088C3.63446 18.0244 4.01059 17.5765 4.42994 17.168C4.71487 16.8905 5.01975 16.6313 5.34276 16.3912C7.05882 15.1158 9.28642 14.3823 11.7496 14.3357C11.8877 14.3331 12 14.4453 12 14.5834V18.4888C12 18.6969 12.2393 18.8139 12.4035 18.6862L20.7463 12.1973C20.875 12.0973 20.875 11.9028 20.7463 11.8027L12.4034 5.31385Z" fill="currentColor"/></svg>
+            <svg aria-hidden="true" class="w-4 h-4 mr-1.5" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg"><path fill-rule="evenodd" clip-rule="evenodd" d="M1 18.5088C1 13.1679 4.90169 8.77098 9.99995 7.84598V5.51119C9.99995 3.63887 12.1534 2.58563 13.6313 3.73514L21.9742 10.224C23.1323 11.1248 23.1324 12.8752 21.9742 13.7761L13.6314 20.2649C12.1534 21.4144 10 20.3612 10 18.4888V16.5189C7.74106 16.9525 5.9625 18.1157 4.92778 19.6838C4.33222 20.5863 3.30568 20.7735 2.55965 20.5635C1.80473 20.3511 1.00011 19.6306 1 18.5088ZM12.4034 5.31385C12.2392 5.18613 11.9999 5.30315 11.9999 5.51119V9.41672C11.9999 9.55479 11.8873 9.66637 11.7493 9.67008C8.09094 9.76836 4.97774 12.0115 3.66558 15.1656C3.46812 15.6402 3.31145 16.1354 3.19984 16.6471C3.07554 17.217 3.00713 17.8072 3.00053 18.412C3.00018 18.4442 3 18.4765 3 18.5088C3.00001 18.6437 3.18418 18.6948 3.25846 18.5822C3.27467 18.5577 3.29101 18.5332 3.30747 18.5088C3.30748 18.5088 3.30746 18.5088 3.30747 18.5088C3.63446 18.0244 4.01059 17.5765 4.42994 17.168C4.71487 16.8905 5.01975 16.6313 5.34276 16.3912C7.05882 15.1158 9.28642 14.3823 11.7496 14.3357C11.8877 14.3331 12 14.4453 12 14.5834V18.4888C12 18.6969 12.2393 18.8139 12.4035 18.6862L20.7463 12.1973C20.875 12.0973 20.875 11.9028 20.7463 11.8027L12.4034 5.31385Z" fill="currentColor"/></svg>
             Share
         </button>
         <button class="action-download inline-flex items-center px-4 py-2 border border-transparent text-xs font-medium rounded-md shadow-sm text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+            <svg aria-hidden="true" class="w-4 h-4 mr-1.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" xmlns="http://www.w3.org/2000/svg"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
             Download
         </button>
     `;
 
-    for (const container of [actionButtonsContainer, headerActionsContainer]) {
-        if (!container) continue;
-        container.innerHTML = buttonsHtml;
-        const shareButton = container.querySelector('.action-share');
-        const downloadButton = container.querySelector('.action-download');
+    if (actionButtonsContainer) {
+        actionButtonsContainer.innerHTML = buttonsHtml;
+        const shareButton = actionButtonsContainer.querySelector('.action-share');
+        const downloadButton = actionButtonsContainer.querySelector('.action-download');
         shareButton.addEventListener('click', () => copyShareLink(shareButton, id));
         downloadButton.addEventListener('click', () => downloadRecording(downloadButton, id, recName));
     }
@@ -346,10 +380,17 @@ function renderClipDetails(rec) {
 
 async function loadVideoPreview(id) {
     const loadingEl = document.getElementById('preview-loading');
+    const loadingMessageEl = document.getElementById('preview-loading-message');
+    const spinnerEl = document.getElementById('preview-loading-spinner');
     const videoEl = document.getElementById('clip-video-player');
     if (!loadingEl || !videoEl) return;
 
     loadingEl.classList.remove('hidden');
+    if (spinnerEl) spinnerEl.classList.remove('hidden');
+    if (loadingMessageEl) loadingMessageEl.textContent = 'Loading video stream...';
+    videoEl.pause();
+    videoEl.removeAttribute('src');
+    videoEl.load();
 
     try {
         const res = await apiCall(`/watch/${id}`);
@@ -359,16 +400,21 @@ async function loadVideoPreview(id) {
 
         const viewsEl = document.getElementById('clip-views');
         if (viewsEl && data.view_count != null) viewsEl.textContent = data.view_count;
-        videoEl.src = data.url;
-        videoEl.onloadeddata = () => {
+        const hideLoading = () => {
             loadingEl.classList.add('hidden');
         };
         videoEl.onerror = () => {
-            loadingEl.classList.add('hidden');
+            if (spinnerEl) spinnerEl.classList.add('hidden');
+            if (loadingMessageEl) loadingMessageEl.textContent = 'Preview unavailable. Use Download to view this recording.';
         };
+        videoEl.onloadedmetadata = hideLoading;
+        videoEl.onloadeddata = hideLoading;
+        videoEl.src = data.url;
+        videoEl.load();
     } catch (e) {
         console.error("Preview load error:", e);
-        loadingEl.classList.add('hidden');
+        if (spinnerEl) spinnerEl.classList.add('hidden');
+        if (loadingMessageEl) loadingMessageEl.textContent = 'Preview unavailable. Use Download to view this recording.';
     }
 }
 
