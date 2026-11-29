@@ -194,10 +194,6 @@
 		padding-bottom: 0.6rem;
 	}
 
-	.recordsb-brand-logo {
-		width: 80px;
-		max-height: 24px;
-	}
 }
 
 .recordsb-brand-logo {
@@ -206,4 +202,11 @@
   height: auto;
   max-height: 32px;
   object-fit: contain;
+}
+
+@media (max-width: 640px) {
+	.recordsb-brand-logo {
+		width: 115px;
+		max-height: 33px;
+	}
 }
