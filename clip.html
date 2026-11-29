@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="recording-clip-page">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -18,7 +18,7 @@
 
   gtag('config', 'G-238NMVY6RW');
 </script>
-<body class="bg-gray-50 text-gray-900 font-sans min-h-screen">
+<body class="recording-clip-page bg-gray-50 text-gray-900 font-sans min-h-screen">
 
     <!-- LOGIN SCREEN (Embedded on clip.html when not authenticated) -->
     <div id="login-screen-clip" class="hidden flex items-center justify-center min-h-screen">
@@ -56,7 +56,6 @@
                 <span class="text-sm font-semibold text-gray-900 flex-shrink-0">Recording Clip</span>
                 <span id="clip-header-name" class="hidden text-sm text-gray-500 truncate max-w-xs"></span>
             </div>
-            <div id="header-actions" class="flex items-center gap-2"></div>
         </div>
     </header>
 
@@ -90,39 +89,35 @@
 
             <!-- Clip Information Card -->
             <section class="bg-white rounded-xl shadow-sm border border-gray-200 p-6 space-y-6">
-                <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border-b border-gray-200 pb-5">
-                    <div class="space-y-1 min-w-0">
-                        <h1 id="clip-title" class="text-xl sm:text-2xl font-bold text-gray-900 truncate">Recording Name</h1>
-                        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-gray-500">
-                            <span id="clip-date">-</span>
-                            <span>&bull;</span>
-                            <span id="clip-duration">-</span>
-                            <span>&bull;</span>
-                            <span id="clip-status-badge" class="badge">done</span>
-                            <span id="clip-autodelete" class="hidden"></span>
+                <div class="flex flex-col sm:flex-row justify-between items-start gap-4 border-b border-gray-200 pb-5">
+                    <div class="space-y-2 min-w-0 flex-1">
+                        <div class="flex flex-wrap items-center gap-2 min-w-0">
+                            <h1 id="clip-title" class="min-w-0 break-words text-xl sm:text-2xl font-bold text-gray-900" style="overflow-wrap: anywhere;">Recording Name</h1>
+                            <span id="clip-kind-badge" class="hidden badge badge-clip flex-shrink-0">Buffer Clip</span>
                         </div>
+                        <p id="clip-autodelete" class="hidden text-sm text-gray-500"></p>
                     </div>
                     <div id="clip-action-buttons" class="flex items-center gap-2 flex-shrink-0 w-full sm:w-auto">
                         <!-- Populated via JS -->
                     </div>
                 </div>
 
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-1">
-                    <div class="bg-gray-50 p-3 rounded-lg">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 pt-1">
+                    <div class="min-w-0 bg-gray-50 p-3 rounded-lg">
                         <p class="text-xs font-medium text-gray-500">Views</p>
                         <p id="clip-views" class="mt-1 text-lg font-semibold text-gray-900">0</p>
                     </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <p class="text-xs font-medium text-gray-500">File Type</p>
-                        <p id="clip-type" class="mt-1 text-lg font-semibold text-gray-900">MP4 Video</p>
+                    <div class="min-w-0 bg-gray-50 p-3 rounded-lg">
+                        <p class="text-xs font-medium text-gray-500">Date</p>
+                        <p id="clip-date" class="mt-1 text-sm font-semibold text-gray-900 break-words">-</p>
                     </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <p class="text-xs font-medium text-gray-500">Storage ID</p>
-                        <p id="clip-id" class="mt-1 text-xs font-mono text-gray-700 truncate">-</p>
+                    <div class="min-w-0 bg-gray-50 p-3 rounded-lg">
+                        <p class="text-xs font-medium text-gray-500">Time</p>
+                        <p id="clip-time" class="mt-1 text-sm font-semibold text-gray-900 break-words">-</p>
                     </div>
-                    <div class="bg-gray-50 p-3 rounded-lg">
-                        <p class="text-xs font-medium text-gray-500">Deletion Status</p>
-                        <p id="clip-deletion-status" class="mt-1 text-sm font-medium text-gray-900">Active</p>
+                    <div class="min-w-0 bg-gray-50 p-3 rounded-lg">
+                        <p class="text-xs font-medium text-gray-500">Length</p>
+                        <p id="clip-duration" class="mt-1 text-sm font-semibold text-gray-900 break-words">-</p>
                     </div>
                 </div>
             </section>
@@ -132,11 +127,11 @@
                 <h2 class="text-lg font-semibold text-gray-900">Watch Preview</h2>
                 <div id="video-preview-container" class="relative bg-black rounded-xl overflow-hidden shadow-inner">
                     <div id="preview-loading" class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-black bg-opacity-75">
-                        <svg class="animate-spin h-8 w-8 text-white mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <svg id="preview-loading-spinner" class="animate-spin h-8 w-8 text-white mb-2" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
                             <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
                             <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
                         </svg>
-                        <p class="text-xs text-gray-300">Loading video stream...</p>
+                        <p id="preview-loading-message" class="text-xs text-gray-300">Loading video stream...</p>
                     </div>
                     <video id="clip-video-player"
                         class="w-full max-h-[500px] object-contain mx-auto"
