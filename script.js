@@ -23,6 +23,7 @@ let countdownInterval = null;
 let activeJobData = null;
 let activeRecordingsMap = {}; // id -> recording data for active cards
 let activeCountdownInterval = null;
+let activeRefreshTimeout = null; // re-polls while an active recording is being saved
 let bufferStatusData = null;
 let clipPollingInterval = null;
 let bufferSectionOpen = false;
@@ -403,22 +404,32 @@ function priorityBadgeHtml(rec) {
 	return rec.priority ? '<span class="ml-1.5 badge badge-priority">Priority</span>' : '';
 }
 
-// One line explaining what the cloud backup did, plus whether a separate backup copy can be downloaded
+// What the cloud backup concluded, worded for people. Shared by recording rows and the admin logs.
+function cloudVerdictNote(verdict, reason) {
+	if (verdict === 'pi_ok') return { text: 'Cloud backup not needed: the Pi recorded everything', tone: 'text-green-700', level: 'success' };
+	if (verdict === 'backup_uploaded') return { text: `Cloud backup saved: ${reason || ''}`, tone: 'text-amber-700', level: 'warning' };
+	if (verdict === 'backup_failed') return { text: `Cloud backup failed: ${reason || ''}`, tone: 'text-red-600', level: 'error' };
+	if (verdict === 'cancelled') return { text: 'Cloud backup cancelled', tone: 'text-gray-500', level: 'info' };
+	return { text: '', tone: 'text-gray-500', level: null };
+}
+
+// One line explaining what the cloud backup did, plus whether a separate backup copy can be downloaded.
+// The note is admin-only and is also written to the logs; it's dropped once the recording is deleted.
 function cloudBackupInfo(rec) {
 	const c = rec.cloud || {};
 	const r = c.result || {};
+	const status = ((rec.status || '') + '').toLowerCase();
 	let text = '', tone = 'text-gray-500';
-	if (c.state === 'resolved') {
-		if (r.verdict === 'pi_ok') { text = 'Cloud backup not needed: the Pi recorded everything'; tone = 'text-green-700'; }
-		else if (r.verdict === 'backup_uploaded') { text = `Cloud backup saved: ${r.reason || ''}`; tone = 'text-amber-700'; }
-		else if (r.verdict === 'backup_failed') { text = `Cloud backup failed: ${r.reason || ''}`; tone = 'text-red-600'; }
-		else if (r.verdict === 'cancelled') { text = 'Cloud backup cancelled'; }
+	if (['deleted', 'removed', 'canceled', 'cancelled'].includes(status)) {
+		// nothing left to describe
+	} else if (c.state === 'resolved') {
+		({ text, tone } = cloudVerdictNote(r.verdict, r.reason));
 	} else if (c.state === 'schedule_failed') { text = `Cloud backup couldn't be scheduled: ${c.error || ''}`; tone = 'text-red-600'; }
 	else if (c.state === 'no_result') { text = c.error || 'Cloud backup never reported back'; tone = 'text-red-600'; }
 	else if (c.state === 'scheduled') { text = 'Cloud backup scheduled'; }
 	// A separate "Backup" button only when the backup isn't already the main file
 	const hasSeparateBackup = !!rec.backup_key && rec.r2_key !== rec.backup_key && rec.status !== 'deleted';
-	return { html: text ? `<p class="text-xs ${tone} mt-1">${escapeHtml(text)}</p>` : '', hasSeparateBackup };
+	return { html: text && currentRole === 'admin' ? `<p class="text-xs ${tone} mt-1">${escapeHtml(text)}</p>` : '', hasSeparateBackup };
 }
 
 function switchTab(tabId) {
@@ -941,6 +952,12 @@ function renderActiveStatusCards(recordings) {
 			cancelEl.addEventListener('click', () => cancelRecordingFor(id));
 		}
 
+		const endEl = node.querySelector('.btn-end-now');
+		if (endEl) {
+			endEl.style.display = 'none'; // only a live recording can be ended
+			endEl.addEventListener('click', () => endRecordingNow(id, endEl));
+		}
+
 		const errorEl = node.querySelector('.status-error-text');
 		if (errorEl) errorEl.classList.add('hidden');
 
@@ -958,10 +975,15 @@ function renderActiveStatusCards(recordings) {
 			if (iconEl) iconEl.innerHTML = SVGS.pending;
 			if (labelEl) labelEl.textContent = 'Pending';
 			if (cancelEl) cancelEl.style.display = 'inline-block'; // force show using inline CSS
+		} else if (status === 'recording' && rec.end_requested) {
+			// Ended with End Now: the captured footage is being assembled and saved
+			if (iconEl) iconEl.innerHTML = SVGS.spinner('text-blue-500');
+			if (labelEl) labelEl.textContent = 'Saving Recording';
 		} else if (status === 'recording') {
 			if (iconEl) iconEl.innerHTML = SVGS.recording;
 			if (labelEl) { labelEl.textContent = 'Recording Live'; labelEl.classList.add('text-red-700'); }
 			if (cancelEl) cancelEl.style.display = 'inline-block'; // force show using inline CSS
+			if (endEl) endEl.style.display = 'inline-block';
 			if (progressContainer) progressContainer.classList.remove('hidden');
 		} else if (status === 'uploading') {
 			if (iconEl) iconEl.innerHTML = SVGS.spinner('text-blue-500');
@@ -975,6 +997,14 @@ function renderActiveStatusCards(recordings) {
 			if (labelEl) { labelEl.textContent = 'Rendering'; labelEl.classList.add('text-yellow-700'); }
 		}
 
+		// Collapse the action row (and its spacing) when the card has no buttons to show
+		const actionsEl = node.querySelector('.status-card-actions');
+		if (actionsEl && ![cancelEl, endEl].some(el => el && el.style.display !== 'none')) {
+			actionsEl.style.display = 'none';
+			const infoEl = node.querySelector('.status-card-info');
+			if (infoEl) infoEl.classList.remove('mb-4');
+		}
+
 		container.appendChild(node);
 		activeRecordingsMap[id] = rec;
 	});
@@ -984,6 +1014,13 @@ function renderActiveStatusCards(recordings) {
 	if (activeCountdownInterval) clearInterval(activeCountdownInterval);
 	activeCountdownInterval = setInterval(updateAllCountdowns, 1000);
 	updateAllCountdowns();
+
+	// While a recording is being saved, refresh until it lands in Past Recordings
+	if (activeRefreshTimeout) clearTimeout(activeRefreshTimeout);
+	activeRefreshTimeout = null;
+	if (activeRecs.some(r => r.end_requested || ((r.status || '') + '').toLowerCase() === 'uploading')) {
+		activeRefreshTimeout = setTimeout(loadRecordings, 10000);
+	}
 }
 
 function updateAllCountdowns() {
@@ -1004,6 +1041,9 @@ function updateAllCountdowns() {
 		if (status === 'pending') {
 			const diff = startTime - now;
 			timerEl.textContent = diff > 0 ? `• Starts in: ${formatTimeDiff(diff)}` : '• Starting momentarily...';
+		} else if (status === 'recording' && rec.end_requested) {
+			timerEl.textContent = '• Ended early';
+			if (progressContainer) progressContainer.classList.add('hidden');
 		} else if (status === 'recording') {
 			const diff = endTime - now;
 			if (diff > 0) {
@@ -1035,6 +1075,23 @@ async function cancelRecordingFor(id) {
 		// refresh
 		loadRecordings();
 	} catch (e) { alert('Error cancelling: ' + e.message); }
+}
+
+async function endRecordingNow(id, button) {
+	if (!id) return;
+	if (!confirm('End this recording now? Everything recorded so far will be saved.')) return;
+	if (button) { button.disabled = true; button.textContent = 'Ending…'; }
+	try {
+		const res = await apiCall(`/end/${id}`, 'POST');
+		if (!res.ok) {
+			const err = await res.json().catch(() => ({}));
+			throw new Error(err.error || 'Failed to end recording');
+		}
+		loadRecordings();
+	} catch (e) {
+		if (button) { button.disabled = false; button.textContent = 'End Now'; }
+		alert('Error ending recording: ' + e.message);
+	}
 }
 
 async function cancelRecording() {
@@ -1119,7 +1176,8 @@ async function loadRecordings() {
 					<a href="#" title="The cloud backup copy of this recording" class="action-backup action-download inline-flex items-center justify-center px-3 py-1.5 border border-amber-300 text-xs font-medium rounded shadow-sm text-amber-800 bg-white hover:bg-amber-50">Backup</a>
 				`;
 			}
-			const warningHtml = rec.warning ? `<p class="text-xs text-amber-700 mt-1">${escapeHtml(rec.warning)}</p>` : '';
+			// Notes about the footage go away with the footage
+			const warningHtml = rec.warning && !isDeleted ? `<p class="text-xs text-amber-700 mt-1">${escapeHtml(rec.warning)}</p>` : '';
 
 			const createdAt = rec.created_at || rec.startTime || rec.start_time;
 			const expiryText = isDeleted ? '' : recordingExpiryText(rec.expires_at);
@@ -1194,6 +1252,7 @@ async function loadLogs() {
 					if (eName.includes('error') || eName.includes('fail') || eName.includes('unauthorized')) lvl = 'error';
 					else if (eName.includes('warn')) lvl = 'warning';
 					else if (eName.includes('success') || eName.includes('done')) lvl = 'success';
+					if (eName === 'priority_result') lvl = cloudVerdictNote((l.details || {}).verdict).level || lvl;
 				}
 				return lvl === filterVal;
 			});
@@ -1220,6 +1279,7 @@ async function loadLogs() {
 				else if (eNameLower.includes('error') || eNameLower.includes('fail') || eNameLower.includes('unauthorized')) level = 'error';
 				else if (eNameLower.includes('warn')) level = 'warning';
 				else if (eNameLower.includes('success') || eNameLower.includes('done')) level = 'success';
+				if (eNameLower === 'priority_result') level = cloudVerdictNote((log.details || {}).verdict).level || level;
 			}
 
 			const badgeClass = getBadgeClassForLevel(level);
@@ -1229,6 +1289,8 @@ async function loadLogs() {
 			// Friendly translations for specific events
 			if (eventName === 'record_finish' && details.fileSize) detailsText = `Size: ${details.fileSize}`;
 			if (eventName === 'login_fail') detailsText = `Wrong password attempt`;
+			const friendly = friendlyLogText(eventName, details);
+			if (friendly) detailsText = friendly;
 
 			tr.innerHTML = `
 				<td class="px-6 py-4 whitespace-nowrap text-xs text-gray-500">${new Date(log.timestamp).toLocaleString()}</td>
@@ -1241,6 +1303,24 @@ async function loadLogs() {
 
 	} catch (e) {
 		tbody.innerHTML = `<tr><td colspan='4' class="px-6 py-4 text-center text-sm text-red-500">Failed to load logs: ${e.message}</td></tr>`;
+	}
+}
+
+// Plain-English details for events whose notes no longer appear on the recordings page
+function friendlyLogText(eventName, details) {
+	if (!details || typeof details !== 'object') return '';
+	const who = details.recording_name || details.job_id;
+	const prefix = who ? `${who}: ` : '';
+	switch (eventName) {
+		case 'priority_result': {
+			const text = cloudVerdictNote(details.verdict, details.reason).text;
+			return text ? prefix + text : '';
+		}
+		case 'priority_schedule_failed': return `${prefix}Cloud backup couldn't be scheduled: ${details.error || ''}`;
+		case 'priority_no_result': return `${prefix}Cloud backup never reported back - check the Cloud Run job's logs`;
+		case 'priority_backup_promoted': return `${prefix}The Pi's recording failed, so the cloud backup is now the recording` + (details.pi_error ? ` (${details.pi_error})` : '');
+		case 'record_end_now': return `${prefix}Ended early with End Now; everything recorded so far is being saved`;
+		default: return '';
 	}
 }
 
