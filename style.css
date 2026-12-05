@@ -152,11 +152,20 @@
 		max-width: 100%;
 	}
 
-	/* Make status card action buttons full-width and stacked on mobile */
-	.status-card-actions .btn-cancel,
-	.status-card-actions .btn-download {
-		display: block !important;
-		width: 100% !important;
+	/* Status card actions share one full-width row on mobile (e.g. Cancel | End Now) */
+	.status-card-actions {
+		display: flex;
+		flex-direction: row;
+		gap: 0.5rem;
+		width: 100%;
+	}
+
+	.status-card-actions > .btn-cancel,
+	.status-card-actions > .btn-end-now,
+	.status-card-actions > .btn-download {
+		flex: 1 1 0;
+		min-width: 0;
+		min-height: 2.5rem;
 	}
 
 	.recording-actions {
