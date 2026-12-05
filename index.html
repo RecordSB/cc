@@ -183,7 +183,7 @@
                 <section class="bg-blue-50 rounded-xl shadow-md border border-blue-100 p-6 overflow-hidden relative">
                     <div class="absolute top-0 left-0 w-1 bg-blue-500 h-full"></div>
                     <div class="flex flex-col sm:flex-row justify-between items-start sm:items-center">
-                        <div class="flex items-center space-x-4 mb-4 sm:mb-0">
+                        <div class="status-card-info flex items-center space-x-4 mb-4 sm:mb-0">
                             <div class="status-icon flex-shrink-0 w-12 h-12 flex items-center justify-center">
                                 <svg class="h-8 w-8 text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -197,8 +197,9 @@
                                 </div>
                             </div>
                         </div>
-                        <div class="flex sm:flex-row flex-col sm:space-x-3 space-y-2 sm:space-y-0 items-center status-card-actions w-full sm:w-auto">
-                            <button class="btn-cancel inline-block hidden sm:inline-block w-full sm:w-auto px-4 py-2 bg-red-100 text-red-700 hover:bg-red-200 text-sm font-medium rounded-md transition-colors">Cancel</button>
+                        <div class="status-card-actions flex flex-row gap-2 sm:gap-3 items-center w-full sm:w-auto">
+                            <button type="button" class="btn-cancel w-full sm:w-auto px-4 py-2 bg-red-100 text-red-700 hover:bg-red-200 text-sm font-medium rounded-md transition-colors">Cancel</button>
+                            <button type="button" title="Stop recording and save everything recorded so far" class="btn-end-now w-full sm:w-auto px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-60 text-sm font-medium rounded-md shadow transition-colors">End Now</button>
                             <a href="#" class="btn-download inline-block hidden sm:inline-block w-full sm:w-auto px-4 py-2 bg-blue-600 text-white hover:bg-blue-700 text-sm font-medium rounded-md shadow transition-colors" target="_blank">Download</a>
                         </div>
                     </div>
