@@ -251,6 +251,69 @@
                 </div>
             </div>
 
+            <!-- Scheduled Recordings (weekly) -->
+            <section class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                <div class="p-4 border-b border-gray-200 flex justify-between items-center gap-3 bg-gray-50">
+                    <div class="min-w-0">
+                        <h2 class="text-lg font-semibold">Scheduled Recordings</h2>
+                        <p class="text-xs text-gray-500 mt-0.5">Records every week. Each recording is added to the Recordings tab a day before it starts, where it can be cancelled to skip that week.</p>
+                    </div>
+                    <button type="button" id="btn-new-schedule" class="flex-shrink-0 inline-flex items-center px-3 py-1.5 border border-gray-300 shadow-sm text-sm font-medium rounded-md text-gray-700 bg-white hover:bg-gray-50">
+                        New Schedule
+                    </button>
+                </div>
+                <form id="weekly-schedule-form" class="hidden p-6 border-b border-gray-200 space-y-4" novalidate>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <div class="md:col-span-2">
+                            <label for="weekly-name-prefix" class="block text-sm font-medium text-gray-700">Name Phrase</label>
+                            <input type="text" id="weekly-name-prefix" placeholder="e.g. 10AM" maxlength="180" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                            <p id="weekly-name-preview" class="mt-1 text-xs text-blue-600 min-h-[1rem]"></p>
+                        </div>
+                        <div>
+                            <label for="weekly-day" class="block text-sm font-medium text-gray-700">Day</label>
+                            <select id="weekly-day" class="mt-1 block w-full px-3 py-2 border border-gray-300 bg-white rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                                <option value="0">Sunday</option>
+                                <option value="1">Monday</option>
+                                <option value="2">Tuesday</option>
+                                <option value="3">Wednesday</option>
+                                <option value="4">Thursday</option>
+                                <option value="5">Friday</option>
+                                <option value="6">Saturday</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label for="weekly-time" class="block text-sm font-medium text-gray-700">Start Time</label>
+                            <input type="time" id="weekly-time" step="60" value="10:00" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                        </div>
+                        <div>
+                            <label for="weekly-duration" class="block text-sm font-medium text-gray-700">Duration (Minutes) <span id="weekly-duration-helper" class="text-xs text-blue-600 font-normal ml-1"></span></label>
+                            <input type="number" id="weekly-duration" placeholder="e.g. 75" min="1" max="1440" class="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                        </div>
+                        <div id="weekly-priority-row" class="hidden md:pt-6">
+                            <div class="flex items-start">
+                                <input id="weekly-priority" type="checkbox" class="mt-0.5 h-4 w-4 text-amber-600 focus:ring-amber-500 border-gray-300 rounded">
+                                <label for="weekly-priority" class="ml-2 block text-sm text-gray-900">
+                                    Priority
+                                    <span class="block text-xs text-gray-500">Records a backup in case the recording fails</span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                    <div id="weekly-schedule-error" class="hidden text-sm text-red-600 bg-red-50 p-3 rounded-md"></div>
+                    <div class="flex flex-col-reverse sm:flex-row sm:justify-end gap-3 pt-2">
+                        <button type="button" id="weekly-schedule-cancel" class="w-full sm:w-auto inline-flex justify-center px-5 py-2 text-sm font-medium rounded-md border border-gray-300 text-gray-700 bg-white hover:bg-gray-50">
+                            Cancel
+                        </button>
+                        <button type="submit" id="weekly-schedule-submit" class="w-full sm:w-auto inline-flex justify-center py-2 px-6 border border-transparent shadow-sm text-sm font-medium rounded-md text-white bg-blue-600 hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 disabled:opacity-50 disabled:cursor-not-allowed">
+                            Add Schedule
+                        </button>
+                    </div>
+                </form>
+                <div id="weekly-schedules-list" class="divide-y divide-gray-200 px-4">
+                    <p class="text-gray-500 text-sm py-4 text-center">Loading schedules...</p>
+                </div>
+            </section>
+
             <!-- Live Logs -->
             <section class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                 <div class="p-4 border-b border-gray-200 flex justify-between items-center bg-gray-50">
