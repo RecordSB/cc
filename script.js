@@ -94,6 +94,11 @@ function showLockoutScreen(msRemaining) {
 // ==========================================
 // Initialization
 // ==========================================
+// M/D/YY, the date format used in recording names (also by weekly schedules on the server)
+function formatShortDate(date) {
+	return `${date.getMonth() + 1}/${date.getDate()}/${String(date.getFullYear()).slice(-2)}`;
+}
+
 function updateRecordingNamePlaceholders() {
 	const now = new Date();
 	const daysUntilSunday = (7 - now.getDay()) % 7;
@@ -102,10 +107,37 @@ function updateRecordingNamePlaceholders() {
 		// Normal recordings roll forward at 10 AM; buffer recordings keep Sunday all day.
 		const useNextWeek = id === 'recording-name' && daysUntilSunday === 0 && now.getHours() >= 10;
 		sunday.setDate(now.getDate() + daysUntilSunday + (useNextWeek ? 7 : 0));
-		const date = `${sunday.getMonth() + 1}/${sunday.getDate()}/${String(sunday.getFullYear()).slice(-2)}`;
+		const date = formatShortDate(sunday);
 		const input = document.getElementById(id);
 		if (input) input.placeholder = `e.g. 10AM ${date}`;
 	}
+}
+
+// Recording-name rules: spaces become '_', no leading/trailing space or underscore
+function cleanRecordingName(value) {
+	return (value || '').replace(/^[_\s]+|[_\s]+$/g, '').replace(/[\s_]+/g, '_');
+}
+
+function attachRecordingNameRules(input, onChange) {
+	if (!input) return;
+	input.addEventListener('keydown', (e) => {
+		if (e.key === ' ') {
+			// prevent space; insert '_' unless at start
+			e.preventDefault();
+			const el = e.target;
+			const pos = el.selectionStart || 0;
+			if (pos === 0) return; // don't insert at start
+			const val = el.value || '';
+			// insert '_' at cursor
+			el.value = val.slice(0, pos) + '_' + val.slice(pos);
+			el.setSelectionRange(pos + 1, pos + 1);
+			if (onChange) onChange();
+		}
+	});
+	input.addEventListener('input', (e) => {
+		e.target.value = cleanRecordingName(e.target.value);
+		if (onChange) onChange();
+	});
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -178,33 +210,10 @@ document.addEventListener("DOMContentLoaded", () => {
 	// per-card cancel handlers are attached dynamically; keep legacy element removal if present
 	if (cancelBtn) cancelBtn.addEventListener('click', cancelRecording);
 
-	// enforce recording-name rules: spaces -> '-', no leading/trailing space or dash
-	const recordingNameInput = document.getElementById('recording-name');
-	if (recordingNameInput) {
-		recordingNameInput.addEventListener('keydown', (e) => {
-			if (e.key === ' ') {
-				// prevent space; insert '_' unless at start
-				e.preventDefault();
-				const el = e.target;
-				const pos = el.selectionStart || 0;
-				if (pos === 0) return; // don't insert at start
-				const val = el.value || '';
-				// insert '_' at cursor
-				const newVal = val.slice(0,pos) + '_' + val.slice(pos);
-				el.value = newVal;
-				el.setSelectionRange(pos+1, pos+1);
-			}
-		});
+	// enforce recording-name rules: spaces -> '_', no leading/trailing space or underscore
+	attachRecordingNameRules(document.getElementById('recording-name'));
 
-		recordingNameInput.addEventListener('input', (e) => {
-			let v = e.target.value || '';
-				// remove leading/trailing spaces and underscores
-				v = v.replace(/^[_\s]+|[_\s]+$/g, '');
-				// collapse multiple spaces/underscores into single underscore
-				v = v.replace(/[\s_]+/g, '_');
-			e.target.value = v;
-		});
-	}
+	initWeeklySchedules();
 
 	const btnRefreshLogs = document.getElementById('btn-refresh-logs');
 	if (btnRefreshLogs) btnRefreshLogs.addEventListener('click', loadLogs);
@@ -404,6 +413,11 @@ function priorityBadgeHtml(rec) {
 	return rec.priority ? '<span class="ml-1.5 badge badge-priority">Priority</span>' : '';
 }
 
+// Recordings created automatically by a weekly schedule (Admin > Scheduled Recordings)
+function weeklyBadgeHtml(rec) {
+	return rec.weekly_schedule_id ? '<span class="ml-1.5 badge badge-weekly" title="Scheduled automatically every week">Weekly</span>' : '';
+}
+
 // What the cloud backup concluded, worded for people. Shared by recording rows and the admin logs.
 function cloudVerdictNote(verdict, reason) {
 	if (verdict === 'pi_ok') return { text: 'Cloud backup not needed: the Pi recorded everything', tone: 'text-green-700', level: 'success' };
@@ -464,6 +478,7 @@ function switchTab(tabId) {
 	if (tabId === 'admin') {
 		loadLogs();
 		loadAdminRecordings();
+		loadSchedules();
 	}
 }
 
@@ -690,18 +705,22 @@ function restoreClipPreviewState() {
 // ==========================================
 // Scheduling Recordings
 // ==========================================
+function formatDurationText(mins) {
+	const hours = Math.floor(mins / 60);
+	const remainingMins = mins % 60;
+	const parts = [];
+	if (hours > 0) parts.push(`${hours} hr${hours > 1 ? 's' : ''}`);
+	if (remainingMins > 0 || hours === 0) parts.push(`${remainingMins} min${remainingMins !== 1 ? 's' : ''}`);
+	return parts.join(' ');
+}
+
 function updateDurationHelper() {
 	const el = document.getElementById("duration");
 	const helper = document.getElementById("duration-helper");
 	if (!el || !helper) return;
 	const mins = parseInt(el.value, 10);
 	if (isNaN(mins) || mins <= 0) { helper.textContent = ""; return; }
-	const hours = Math.floor(mins / 60);
-	const remainingMins = mins % 60;
-	const parts = [];
-	if (hours > 0) parts.push(`${hours} hr${hours > 1 ? 's' : ''}`);
-	if (remainingMins > 0 || hours === 0) parts.push(`${remainingMins} min${remainingMins !== 1 ? 's' : ''}`);
-	helper.textContent = `(~ ${parts.join(' ')})`;
+	helper.textContent = `(~ ${formatDurationText(mins)})`;
 }
 
 async function handleScheduleRecording(e) {
@@ -967,6 +986,7 @@ function renderActiveStatusCards(recordings) {
 		if (nameEl) {
 			nameEl.textContent = rec.recordingName || rec.recording_name || '';
 			if (rec.priority) nameEl.insertAdjacentHTML('beforeend', priorityBadgeHtml(rec));
+			if (rec.weekly_schedule_id) nameEl.insertAdjacentHTML('beforeend', weeklyBadgeHtml(rec));
 		}
 		const status = ((rec.status||'')+"").toLowerCase();
 
@@ -1188,7 +1208,7 @@ async function loadRecordings() {
 					<h4 class="text-sm font-medium text-gray-900 truncate">
 						${escapeHtml(rec.recording_name || rec.recordingName || '')}
 						${rec.job_type === 'clip' ? '<span class="ml-1.5 badge badge-clip">Buffer Clip</span>' : ''}
-						${priorityBadgeHtml(rec)}
+						${priorityBadgeHtml(rec)}${weeklyBadgeHtml(rec)}
 					</h4>
 					<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
 						<span>${createdAt ? new Date(createdAt).toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'}) : ''}</span>
@@ -1253,6 +1273,7 @@ async function loadLogs() {
 					else if (eName.includes('warn')) lvl = 'warning';
 					else if (eName.includes('success') || eName.includes('done')) lvl = 'success';
 					if (eName === 'priority_result') lvl = cloudVerdictNote((l.details || {}).verdict).level || lvl;
+					if (eName === 'weekly_record_missed') lvl = 'warning';
 				}
 				return lvl === filterVal;
 			});
@@ -1280,6 +1301,7 @@ async function loadLogs() {
 				else if (eNameLower.includes('warn')) level = 'warning';
 				else if (eNameLower.includes('success') || eNameLower.includes('done')) level = 'success';
 				if (eNameLower === 'priority_result') level = cloudVerdictNote((log.details || {}).verdict).level || level;
+				if (eNameLower === 'weekly_record_missed') level = 'warning';
 			}
 
 			const badgeClass = getBadgeClassForLevel(level);
@@ -1320,6 +1342,24 @@ function friendlyLogText(eventName, details) {
 		case 'priority_no_result': return `${prefix}Cloud backup never reported back - check the Cloud Run job's logs`;
 		case 'priority_backup_promoted': return `${prefix}The Pi's recording failed, so the cloud backup is now the recording` + (details.pi_error ? ` (${details.pi_error})` : '');
 		case 'record_end_now': return `${prefix}Ended early with End Now; everything recorded so far is being saved`;
+		case 'record_scheduled': return details.weekly_schedule_id ? `${prefix}Scheduled automatically by a weekly schedule` : '';
+		case 'weekly_record_linked': return `${prefix}Already scheduled as ${details.existing_name || 'another recording'}, so the weekly schedule didn't add a second one`;
+		case 'weekly_record_failed': return `${prefix}The weekly schedule couldn't schedule this recording: ${details.error || ''}`;
+		case 'weekly_record_missed': return `${prefix}Missed: the server was offline for the whole scheduled time`;
+		case 'weekly_record_skipped': return `${prefix}Skipped, as set on its weekly schedule`;
+		case 'schedule_skipped': {
+			const n = Number(details.count) || 0;
+			const until = details.skip_through ? ` (through ${new Date(details.skip_through).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })})` : '';
+			return `Weekly schedule ${details.name_prefix || ''}: skipping the next ${n === 1 ? 'run' : n + ' runs'}${until}`;
+		}
+		case 'schedule_skip_cleared': return `Weekly schedule ${details.name_prefix || ''}: skipping undone`;
+		case 'schedule_created':
+		case 'schedule_updated':
+		case 'schedule_deleted': {
+			const verb = { schedule_created: 'added', schedule_updated: 'updated', schedule_deleted: 'deleted' }[eventName];
+			const paused = eventName !== 'schedule_deleted' && details.enabled === false ? ' (paused)' : '';
+			return `Weekly schedule ${verb}: ${details.name_prefix || ''}, ${details.weekday || ''}s at ${details.time ? formatClockTime(details.time) : ''}${paused}`;
+		}
 		default: return '';
 	}
 }
@@ -1432,7 +1472,7 @@ async function loadAdminRecordings() {
 					<p class="text-sm font-medium text-gray-900 truncate">
 						${escapeHtml(displayName)}
 						${rec.job_type === 'clip' ? '<span class="ml-1.5 badge badge-clip">Buffer Clip</span>' : ''}
-						${priorityBadgeHtml(rec)}
+						${priorityBadgeHtml(rec)}${weeklyBadgeHtml(rec)}
 					</p>
 					<p class="text-xs text-gray-500 mt-1">ID: ${escapeHtml(recordId)} &bull; ${escapeHtml(rec.status || '')}</p>
 					<p class="text-xs text-gray-500 mt-1">Views: ${escapeHtml(String(Number(rec.download_count || rec.downloadCount || 0) + Number(rec.watch_count || rec.watchCount || 0)))}</p>
@@ -1504,6 +1544,364 @@ window.eraseRecord = async function(id) {
                loadRecordings();
     } catch (e) { alert('Error erasing record: ' + e.message); }
 };
+
+// ==========================================
+// Scheduled Recordings (weekly, admin only)
+// ==========================================
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+let weeklySchedules = [];
+let weeklyPriorityEnabled = false;
+let editingSchedule = null;
+
+function browserTimeZone() {
+	try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; }
+}
+
+// "10:00" -> "10:00 AM" in the viewer's locale
+function formatClockTime(hhmm) {
+	const [h, m] = String(hhmm || '').split(':').map(Number);
+	if (!Number.isFinite(h) || !Number.isFinite(m)) return hhmm || '';
+	return new Date(2000, 0, 1, h, m).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatScheduleWhen(iso) {
+	const d = new Date(iso);
+	if (!Number.isFinite(d.getTime())) return '';
+	return d.toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+// Next date this weekday/time comes around (today counts if the time hasn't passed yet)
+function nextWeeklyDate(weekday, hhmm) {
+	const now = new Date(Date.now());
+	const [h, m] = String(hhmm || '').split(':').map(Number);
+	const d = new Date(now);
+	d.setHours(Number.isFinite(h) ? h : 0, Number.isFinite(m) ? m : 0, 0, 0);
+	d.setDate(d.getDate() + ((weekday - d.getDay() + 7) % 7));
+	if (d <= now) d.setDate(d.getDate() + 7);
+	return d;
+}
+
+function initWeeklySchedules() {
+	const newBtn = document.getElementById('btn-new-schedule');
+	if (newBtn) newBtn.addEventListener('click', () => openScheduleForm(null));
+	const form = document.getElementById('weekly-schedule-form');
+	if (form) form.addEventListener('submit', handleWeeklyScheduleSubmit);
+	const cancelBtn = document.getElementById('weekly-schedule-cancel');
+	if (cancelBtn) cancelBtn.addEventListener('click', closeScheduleForm);
+	attachRecordingNameRules(document.getElementById('weekly-name-prefix'), updateWeeklyNamePreview);
+	['weekly-day', 'weekly-time'].forEach(id => {
+		const el = document.getElementById(id);
+		if (el) { el.addEventListener('input', updateWeeklyNamePreview); el.addEventListener('change', updateWeeklyNamePreview); }
+	});
+	const duration = document.getElementById('weekly-duration');
+	if (duration) duration.addEventListener('input', updateWeeklyDurationHelper);
+	const list = document.getElementById('weekly-schedules-list');
+	if (list) {
+		list.addEventListener('click', handleScheduleListClick);
+		list.addEventListener('change', handleScheduleSkipChange);
+	}
+}
+
+function updateWeeklyNamePreview() {
+	const preview = document.getElementById('weekly-name-preview');
+	if (!preview) return;
+	const prefix = cleanRecordingName((document.getElementById('weekly-name-prefix') || {}).value);
+	const weekday = parseInt((document.getElementById('weekly-day') || {}).value, 10) || 0;
+	const time = (document.getElementById('weekly-time') || {}).value || '';
+	const date = formatShortDate(nextWeeklyDate(weekday, time));
+	preview.textContent = prefix
+		? `Recordings will be named like ${prefix}_${date}`
+		: `The date is added after the phrase, e.g. 10AM_${date}`;
+}
+
+function updateWeeklyDurationHelper() {
+	const helper = document.getElementById('weekly-duration-helper');
+	if (!helper) return;
+	const mins = parseInt((document.getElementById('weekly-duration') || {}).value, 10);
+	helper.textContent = isNaN(mins) || mins <= 0 ? '' : `(~ ${formatDurationText(mins)})`;
+}
+
+function showWeeklyScheduleError(msg) {
+	const el = document.getElementById('weekly-schedule-error');
+	if (!el) return;
+	el.textContent = msg;
+	el.classList.toggle('hidden', !msg);
+}
+
+function openScheduleForm(schedule) {
+	editingSchedule = schedule;
+	const form = document.getElementById('weekly-schedule-form');
+	if (!form) return;
+	document.getElementById('weekly-name-prefix').value = schedule ? schedule.name_prefix : '';
+	document.getElementById('weekly-day').value = String(schedule ? schedule.weekday : 0);
+	document.getElementById('weekly-time').value = schedule ? schedule.time : '10:00';
+	document.getElementById('weekly-duration').value = schedule ? String(schedule.duration_minutes) : '';
+	document.getElementById('weekly-priority').checked = !!(schedule && schedule.priority);
+	document.getElementById('weekly-schedule-submit').textContent = schedule ? 'Save Changes' : 'Add Schedule';
+	const priorityRow = document.getElementById('weekly-priority-row');
+	if (priorityRow) priorityRow.classList.toggle('hidden', !weeklyPriorityEnabled);
+	showWeeklyScheduleError('');
+	updateWeeklyNamePreview();
+	updateWeeklyDurationHelper();
+	form.classList.remove('hidden');
+	const newBtn = document.getElementById('btn-new-schedule');
+	if (newBtn) newBtn.classList.add('hidden');
+	document.getElementById('weekly-name-prefix').focus();
+}
+
+function closeScheduleForm() {
+	editingSchedule = null;
+	const form = document.getElementById('weekly-schedule-form');
+	if (form) { form.reset(); form.classList.add('hidden'); }
+	showWeeklyScheduleError('');
+	const newBtn = document.getElementById('btn-new-schedule');
+	if (newBtn) newBtn.classList.remove('hidden');
+}
+
+async function loadSchedules() {
+	if (currentRole !== 'admin') return;
+	const listEl = document.getElementById('weekly-schedules-list');
+	if (!listEl) return;
+	try {
+		const res = await apiCall('/schedules');
+		if (!res.ok) throw new Error('Failed to load schedules');
+		const data = await res.json();
+		weeklySchedules = Array.isArray(data.schedules) ? data.schedules : [];
+		weeklyPriorityEnabled = !!data.priority_enabled;
+		renderSchedules();
+	} catch (e) {
+		listEl.innerHTML = `<p class="text-red-500 text-sm py-4 text-center">Failed to load scheduled recordings: ${escapeHtml(e.message || String(e))}</p>`;
+	}
+}
+
+function renderSchedules() {
+	const listEl = document.getElementById('weekly-schedules-list');
+	if (!listEl) return;
+	listEl.innerHTML = '';
+	if (!weeklySchedules.length) {
+		listEl.innerHTML = "<p class='text-gray-500 text-sm py-4 text-center'>No scheduled recordings yet.</p>";
+		return;
+	}
+	const localZone = browserTimeZone();
+	weeklySchedules.forEach(s => {
+		const zoneNote = s.timezone && localZone && s.timezone !== localZone ? ` (${s.timezone})` : '';
+		const job = s.active_job;
+		let status;
+		if (!s.enabled) {
+			status = `<span>Paused &bull; nothing is scheduled until it's resumed</span>`;
+		} else if (job && job.status === 'recording') {
+			status = `<span class="badge badge-recording">recording</span><span>${escapeHtml(job.recording_name || '')}</span>`;
+		} else if (job && job.status === 'uploading') {
+			status = `<span class="badge badge-uploading">uploading</span><span>${escapeHtml(job.recording_name || '')}</span>`;
+		} else if (job) {
+			status = `<span class="badge badge-info">Scheduled</span><span>${escapeHtml(job.recording_name || '')} &bull; ${escapeHtml(formatScheduleWhen(job.start_time))}</span>`;
+		} else {
+			status = `<span>Next: ${escapeHtml(s.next_name || '')} &bull; ${escapeHtml(formatScheduleWhen(s.next_start))}</span>`;
+		}
+		const runs = Array.isArray(s.upcoming_runs) ? s.upcoming_runs : [];
+		const skipped = s.enabled ? runs.filter(r => r.skipped) : [];
+		const skipLine = skipped.length ? `
+				<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+					<span class="badge badge-warning">Skipping</span><span>${escapeHtml(describeSkippedRuns(skipped))}</span>
+					<button type="button" class="action-unskip text-xs font-medium text-blue-600 hover:text-blue-800 hover:underline">Undo</button>
+				</div>` : '';
+		const skipOptions = [1, 2, 3, 4, 5, 6, 8, 12].filter(n => n <= runs.length).map(n => {
+			const label = n === 1 ? `Next run (${shortRunDate(runs[0])})` : `Next ${n} runs (to ${shortRunDate(runs[n - 1])})`;
+			return `<option value="${n}">${escapeHtml(label)}</option>`;
+		}).join('');
+		// upcoming_runs comes from the skip-aware server; an older server leaves Skip unavailable
+		const skipTitle = !s.enabled ? 'Resume the schedule to skip runs'
+			: !runs.length ? "Skipping isn't available until the RecordSB server is updated"
+			: 'Skip upcoming runs';
+		const skipDisabled = !s.enabled || !runs.length;
+		let note = '';
+		if (s.enabled && s.last_result === 'error' && s.last_error) {
+			note = `<p class="text-xs text-red-600 mt-1">Couldn't schedule ${escapeHtml(s.error_name || s.next_name || 'the next recording')}: ${escapeHtml(s.last_error)} Retrying automatically.</p>`;
+		} else if (s.last_result === 'missed' && s.last_occurrence && Date.now() - new Date(s.last_occurrence).getTime() < 7 * 24 * 3600 * 1000) {
+			note = `<p class="text-xs text-amber-700 mt-1">Missed ${escapeHtml(formatScheduleWhen(s.last_occurrence))}: the server was offline the whole time.</p>`;
+		}
+
+		const div = document.createElement('div');
+		div.className = 'weekly-schedule-row py-3 flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center';
+		div.dataset.scheduleId = s.id;
+		div.innerHTML = `
+			<div class="flex-1 min-w-0 pr-0 sm:pr-4">
+				<p class="text-sm font-medium text-gray-900 truncate">
+					Every ${escapeHtml(WEEKDAY_NAMES[s.weekday] || '')} at ${escapeHtml(formatClockTime(s.time))}${escapeHtml(zoneNote)}
+					${priorityBadgeHtml(s)}
+					${s.enabled ? '' : '<span class="ml-1.5 badge badge-pending">Paused</span>'}
+				</p>
+				<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">
+					<span>${escapeHtml(s.name_prefix)}_<span class="text-gray-400">date</span></span>
+					<span>&bull;</span>
+					<span>${escapeHtml(String(s.duration_minutes))} min</span>
+				</div>
+				<div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-500">${status}</div>
+				${skipLine}
+				${note}
+			</div>
+			<div class="recording-actions admin-actions w-full sm:w-auto flex flex-row flex-wrap items-center gap-2 sm:flex-shrink-0">
+				<button type="button" class="action-edit admin-action-btn inline-flex items-center justify-center px-2.5 py-1.5 border border-gray-300 shadow-sm text-xs font-medium rounded text-gray-700 bg-white hover:bg-gray-50">Edit</button>
+				<select aria-label="Skip upcoming runs" title="${escapeHtml(skipTitle)}" ${skipDisabled ? 'disabled' : ''} class="action-skip admin-action-btn pl-2.5 pr-7 py-1.5 border border-gray-300 shadow-sm text-xs font-medium rounded text-gray-700 bg-white hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed">
+					<option value="" selected disabled>Skip…</option>
+					${skipOptions}
+				</select>
+				<button type="button" class="action-toggle admin-action-btn inline-flex items-center justify-center px-2.5 py-1.5 border border-gray-300 shadow-sm text-xs font-medium rounded text-gray-700 bg-white hover:bg-gray-50">${s.enabled ? 'Pause' : 'Resume'}</button>
+				<button type="button" class="action-delete admin-action-btn inline-flex items-center justify-center px-2.5 py-1.5 border border-red-300 shadow-sm text-xs font-medium rounded text-red-700 bg-white hover:bg-red-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500">Delete</button>
+			</div>
+		`;
+		listEl.appendChild(div);
+	});
+}
+
+function handleScheduleListClick(event) {
+	const button = event.target.closest('button');
+	const row = event.target.closest('.weekly-schedule-row');
+	if (!button || !row) return;
+	const schedule = weeklySchedules.find(s => s.id === row.dataset.scheduleId);
+	if (!schedule) return;
+	if (button.classList.contains('action-unskip')) skipScheduleRuns(schedule, 0, button);
+	else if (button.classList.contains('action-edit')) openScheduleForm(schedule);
+	else if (button.classList.contains('action-toggle')) toggleSchedule(schedule, button);
+	else if (button.classList.contains('action-delete')) deleteSchedule(schedule, button);
+}
+
+// A recording this schedule already put on the Recordings tab that hasn't started yet.
+// One scheduled by hand that the schedule only linked to (own: false) is never cancelled by it.
+function upcomingScheduledJob(schedule) {
+	const job = schedule && schedule.active_job;
+	return job && job.status === 'pending' && job.own ? job : null;
+}
+
+function shortRunDate(run) {
+	const d = new Date(run && run.start);
+	return Number.isFinite(d.getTime()) ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '';
+}
+
+function describeSkippedRuns(runs) {
+	if (runs.length === 1) return `${runs[0].name} (${shortRunDate(runs[0])})`;
+	if (runs.length <= 3) return runs.map(shortRunDate).join(', ');
+	return `${shortRunDate(runs[0])} to ${shortRunDate(runs[runs.length - 1])} (${runs.length} runs)`;
+}
+
+function handleScheduleSkipChange(event) {
+	const select = event.target.closest('select.action-skip');
+	const row = event.target.closest('.weekly-schedule-row');
+	if (!select || !row) return;
+	const count = parseInt(select.value, 10);
+	select.value = '';
+	const schedule = weeklySchedules.find(s => s.id === row.dataset.scheduleId);
+	if (!schedule || !(count > 0)) return;
+	const runs = schedule.upcoming_runs || [];
+	const chosen = runs.slice(0, count);
+	let message = count === 1
+		? `Skip ${chosen[0].name} on ${formatScheduleWhen(chosen[0].start)}?`
+		: `Skip the next ${count} runs, ${chosen[0].name} through ${chosen[count - 1].name}?`;
+	const queued = upcomingScheduledJob(schedule);
+	if (queued && chosen[0].queued) message += `\n\n${queued.recording_name} is already on the Recordings tab and will be cancelled.`;
+	const resumed = runs.slice(count).filter(r => r.skipped).length;
+	if (resumed) message += `\n\n${resumed} later run${resumed === 1 ? '' : 's'} that ${resumed === 1 ? 'was' : 'were'} being skipped will record again.`;
+	if (!confirm(message)) return;
+	skipScheduleRuns(schedule, count, select);
+}
+
+async function skipScheduleRuns(schedule, count, control) {
+	if (control) control.disabled = true;
+	try {
+		const res = await apiCall(`/schedules/${encodeURIComponent(schedule.id)}/skip`, 'POST', { count });
+		if (!res.ok) throw new Error('Only admins can change scheduled recordings.');
+		await loadSchedules();
+		loadRecordings();
+	} catch (e) {
+		alert(`Couldn't ${count ? 'skip' : 'undo skipping'}: ${e.message}`);
+		if (control) control.disabled = false;
+	}
+}
+
+function scheduleTitle(schedule) {
+	return `${WEEKDAY_NAMES[schedule.weekday] || ''} ${formatClockTime(schedule.time)} (${schedule.name_prefix})`;
+}
+
+async function handleWeeklyScheduleSubmit(e) {
+	e.preventDefault();
+	showWeeklyScheduleError('');
+	const prefix = cleanRecordingName(document.getElementById('weekly-name-prefix').value);
+	const weekday = parseInt(document.getElementById('weekly-day').value, 10);
+	const time = (document.getElementById('weekly-time').value || '').slice(0, 5);
+	const duration = parseInt(document.getElementById('weekly-duration').value, 10);
+	if (!prefix) return showWeeklyScheduleError('Enter a name phrase, e.g. 10AM.');
+	if (!/^\d{2}:\d{2}$/.test(time)) return showWeeklyScheduleError('Please choose a start time.');
+	if (isNaN(duration) || duration <= 0 || duration > 1440) return showWeeklyScheduleError('Please enter a duration between 1 and 1440 minutes.');
+
+	const payload = { name_prefix: prefix, weekday, time, duration_minutes: duration };
+	if (weeklyPriorityEnabled) payload.priority = document.getElementById('weekly-priority').checked;
+	const editing = editingSchedule;
+	if (!editing) payload.timezone = browserTimeZone() || undefined;
+
+	// The schedule may already have put this week's recording on the Recordings tab
+	const upcoming = upcomingScheduledJob(editing);
+	if (upcoming) {
+		const changed = ['name_prefix', 'weekday', 'time', 'duration_minutes'].some(k => payload[k] !== editing[k])
+			|| ('priority' in payload && payload.priority !== !!editing.priority);
+		if (changed) {
+			payload.replace_upcoming = confirm(
+				`${upcoming.recording_name} is already scheduled from this schedule.\n\n` +
+				`OK: replace it with the new settings.\nCancel: keep it as it is; the changes start the week after.`);
+		}
+	}
+
+	const submitBtn = document.getElementById('weekly-schedule-submit');
+	if (submitBtn) submitBtn.disabled = true;
+	try {
+		const res = await apiCall(editing ? `/schedules/${encodeURIComponent(editing.id)}` : '/schedules', 'POST', payload);
+		if (!res.ok) throw new Error('Only admins can change scheduled recordings.');
+		closeScheduleForm();
+		await loadSchedules();
+		loadRecordings();
+	} catch (err) {
+		showWeeklyScheduleError(err.message || String(err));
+	} finally {
+		if (submitBtn) submitBtn.disabled = false;
+	}
+}
+
+async function toggleSchedule(schedule, button) {
+	const pausing = schedule.enabled;
+	const upcoming = pausing ? upcomingScheduledJob(schedule) : null;
+	if (pausing) {
+		const extra = upcoming ? `\n\n${upcoming.recording_name} is already scheduled from it and will be cancelled too.` : '';
+		if (!confirm(`Pause the ${scheduleTitle(schedule)} schedule?${extra}`)) return;
+	}
+	if (button) button.disabled = true;
+	try {
+		const body = { enabled: !pausing };
+		if (upcoming) body.replace_upcoming = true;
+		const res = await apiCall(`/schedules/${encodeURIComponent(schedule.id)}`, 'POST', body);
+		if (!res.ok) throw new Error('Only admins can change scheduled recordings.');
+		await loadSchedules();
+		loadRecordings();
+	} catch (e) {
+		alert(`Couldn't ${pausing ? 'pause' : 'resume'} the schedule: ${e.message}`);
+		if (button) button.disabled = false;
+	}
+}
+
+async function deleteSchedule(schedule, button) {
+	const upcoming = upcomingScheduledJob(schedule);
+	const extra = upcoming ? `\n\n${upcoming.recording_name} is already scheduled from it and will be cancelled too.` : '';
+	if (!confirm(`Delete the ${scheduleTitle(schedule)} schedule? Past recordings are kept.${extra}`)) return;
+	if (button) button.disabled = true;
+	try {
+		const res = await apiCall(`/schedules/${encodeURIComponent(schedule.id)}${upcoming ? '?cancel_upcoming=1' : ''}`, 'DELETE');
+		if (!res.ok) throw new Error('Only admins can change scheduled recordings.');
+		if (editingSchedule && editingSchedule.id === schedule.id) closeScheduleForm();
+		await loadSchedules();
+		loadRecordings();
+	} catch (e) {
+		alert(`Couldn't delete the schedule: ${e.message}`);
+		if (button) button.disabled = false;
+	}
+}
 
 // ==========================================
 // Utility Formatters
