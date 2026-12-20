@@ -72,6 +72,7 @@
 .badge-start { background-color: #dcfce7; color: #065f46; }
 .badge-rendering { background-color: #fef3c7; color: #92400e; }
 .badge-priority { background-color: #fef3c7; color: #92400e; }
+.badge-weekly { background-color: #e0f2fe; color: #075985; }
 
 /* Responsive recording action buttons */
 .recording-actions {
@@ -94,7 +95,11 @@
 #schedule-form .grid > div,
 #schedule-form input,
 #schedule-form select,
-#schedule-form textarea {
+#schedule-form textarea,
+#weekly-schedule-form .grid,
+#weekly-schedule-form .grid > div,
+#weekly-schedule-form input,
+#weekly-schedule-form select {
 	min-width: 0;
 	max-width: 100%;
 	box-sizing: border-box;
@@ -102,9 +107,23 @@
 
 #recording-name,
 #start-time,
-#duration {
+#duration,
+#weekly-name-prefix,
+#weekly-day,
+#weekly-time,
+#weekly-duration {
 	width: 100%;
 	max-width: 100%;
+}
+
+/* Inline text button ("Undo") inside a schedule row keeps its compact size on every screen */
+.weekly-schedule-row .action-unskip {
+	padding: 0;
+}
+
+/* The Skip menu stays button-sized however long its options are */
+.weekly-schedule-row select.action-skip {
+	width: 6.5rem;
 }
 
 /* Hide scrollbars for cleaner look on tables */
@@ -203,8 +222,27 @@
 		max-width: clamp(4.5rem, 22vw, 7.5rem);
 	}
 
+	/* Weekly schedule rows: Edit / Skip / Pause / Delete share one even row */
+	.weekly-schedule-row .admin-actions {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, 1fr);
+		width: 100%;
+	}
+
+	.weekly-schedule-row .admin-actions > button,
+	.weekly-schedule-row .admin-actions > select {
+		max-width: none;
+		width: 100%;
+		min-height: 2.5rem;
+	}
+
+	.weekly-schedule-row .admin-actions > select {
+		padding-left: 0.5rem;
+		padding-right: 1.5rem;
+	}
+
 	/* Slightly larger touch targets for form inputs */
-	input[type="text"], input[type="password"], input[type="datetime-local"], input[type="number"], select, button {
+	input[type="text"], input[type="password"], input[type="datetime-local"], input[type="time"], input[type="number"], select, button {
 		padding-top: 0.6rem;
 		padding-bottom: 0.6rem;
 	}
